@@ -24,7 +24,7 @@ import java.util.List;
  * 角色中心（需登录 + 权限）。
  */
 @RestController
-@RequestMapping("/api/iam/v1/roles")
+@RequestMapping("/v1/roles")
 @RequiredArgsConstructor
 @Tag(name = "角色")
 public class RoleController {

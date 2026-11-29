@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 成员角色分配（需登录 + 权限）。
  */
 @RestController
-@RequestMapping("/api/iam/v1")
+@RequestMapping("/v1")
 @RequiredArgsConstructor
 @Tag(name = "角色分配")
 public class RoleAssignmentController {

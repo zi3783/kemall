@@ -24,10 +24,10 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 平台管理员管理接口。
  * <p>
- * 平台角色分配沿用 permission 子域的 PUT /api/iam/v1/platform-members/{id}/roles。
+ * 平台角色分配沿用 permission 子域的 PUT /v1/platform-members/{id}/roles。
  */
 @RestController
-@RequestMapping("/api/iam/v1/platform-members")
+@RequestMapping("/v1/platform-members")
 @RequiredArgsConstructor
 @Tag(name = "平台管理员管理")
 public class PlatformMemberController {

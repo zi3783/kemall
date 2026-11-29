@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 账号控制器：注册、密码重置、验证码发送（白名单接口）。
  */
 @RestController
-@RequestMapping("/api/iam/v1/user")
+@RequestMapping("/v1/user")
 @RequiredArgsConstructor
 @Tag(name = "账号")
 public class AccountController {

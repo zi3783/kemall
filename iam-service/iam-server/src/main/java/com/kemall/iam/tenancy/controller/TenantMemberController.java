@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 租户/店铺成员管理接口。
  */
 @RestController
-@RequestMapping("/api/iam/v1/tenant-members")
+@RequestMapping("/v1/tenant-members")
 @RequiredArgsConstructor
 @Tag(name = "成员管理")
 public class TenantMemberController {

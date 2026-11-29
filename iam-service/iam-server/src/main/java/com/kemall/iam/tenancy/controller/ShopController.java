@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 店铺管理接口。
  */
 @RestController
-@RequestMapping("/api/iam/v1/shops")
+@RequestMapping("/v1/shops")
 @RequiredArgsConstructor
 @Tag(name = "店铺管理")
 public class ShopController {

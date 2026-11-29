@@ -28,7 +28,7 @@ import java.util.List;
  * 除 {@code /refresh} 外全部受 JWT + Redis Session 保护。
  */
 @RestController
-@RequestMapping("/api/iam/v1/auth")
+@RequestMapping("/v1/auth")
 @RequiredArgsConstructor
 @Tag(name = "会话与安全")
 public class SessionController {

@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 用户资料控制器（需登录）。
  */
 @RestController
-@RequestMapping("/api/iam/v1/user")
+@RequestMapping("/v1/user")
 @RequiredArgsConstructor
 @Tag(name = "用户资料")
 public class UserController {

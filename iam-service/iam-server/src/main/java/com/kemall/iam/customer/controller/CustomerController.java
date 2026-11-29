@@ -25,10 +25,10 @@ import java.util.List;
  * 消费者接口。
  * <p>
  * 除注册外只需登录，不要求选择工作空间；
- * 手机号/邮箱的绑定与解绑复用 /api/iam/v1/user/identity 系列接口。
+ * 手机号/邮箱的绑定与解绑复用 /v1/user/identity 系列接口。
  */
 @RestController
-@RequestMapping("/api/iam/v1/customer")
+@RequestMapping("/v1/customer")
 @RequiredArgsConstructor
 @Tag(name = "消费者")
 public class CustomerController {

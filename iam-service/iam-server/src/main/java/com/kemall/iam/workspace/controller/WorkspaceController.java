@@ -22,7 +22,7 @@ import java.util.List;
  * 工作空间中心（需登录）。
  */
 @RestController
-@RequestMapping("/api/iam/v1/workspaces")
+@RequestMapping("/v1/workspaces")
 @RequiredArgsConstructor
 @Tag(name = "工作空间")
 public class WorkspaceController {

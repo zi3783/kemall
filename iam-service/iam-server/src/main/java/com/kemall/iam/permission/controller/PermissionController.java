@@ -20,7 +20,7 @@ import java.util.List;
  * 权限中心查询接口。
  */
 @RestController
-@RequestMapping("/api/iam/v1/permissions")
+@RequestMapping("/v1/permissions")
 @RequiredArgsConstructor
 @Tag(name = "权限")
 public class PermissionController {

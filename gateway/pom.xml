@@ -18,6 +18,11 @@
             <artifactId>common-contract</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!--knife4j 网关文档聚合（基于 Nacos 服务发现）：打包时由根 pom 统一排除-->
+        <dependency>
+            <groupId>com.github.xiaoymin</groupId>
+            <artifactId>knife4j-gateway-spring-boot-starter</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-gateway</artifactId>

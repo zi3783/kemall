@@ -7,6 +7,11 @@ spring:
   profiles:
     default: dev
 
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${ke.addr:127.0.0.1}:8848
+
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://${ke.addr}:3306/iam_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
@@ -38,18 +43,20 @@ kemall:
   security:
     # IAM 复用 common-security 的 JWT 过滤器与默认 SecurityFilterChain
     white-list:
-      - /api/iam/v1/auth/login
-      - /api/iam/v1/auth/refresh
-      - /api/iam/v1/user/register
-      - /api/iam/v1/user/password/reset
-      - /api/iam/v1/user/verification-code
-      - /api/iam/v1/customer/register
+      - /v1/auth/login
+      - /v1/auth/refresh
+      - /v1/user/register
+      - /v1/user/password/reset
+      - /v1/user/verification-code
+      - /v1/customer/register
       - /doc.html
       - /webjars/**
       - /v3/api-docs
       - /v3/api-docs/**
+      - /v3/api-docs.yaml
       - /swagger-ui/**
       - /swagger-ui.html
+      - /favicon.ico
       - /error
     jwt:
       # Base64 编码的随机密钥，HS256 至少需要 32 字节
@@ -73,3 +80,10 @@ iam:
   permission:
     # 当前会话权限缓存有效期（秒）
     cache-ttl-seconds: 300
+
+# 接口文档（仅开发期，生产包已剔除依赖）
+# 使用 springdoc 默认路径 /v3/api-docs；网关 DISCOVER 经 locator 路由 StripPrefix 后访问该路径
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
