@@ -1,0 +1,473 @@
+# common-security 使用说明
+
+`common-security` 负责**微服务的第二重 JWT 认证**与**方法级权限懒加载**，并提供请求级用户上下文 `UserContext`。网关完成第一道验签与会话撤销校验后，把请求转发到下游；下游用本模块再次验签，避免内网请求被伪造。
+
+依赖边界：
+
+- 依赖 `common-contract`（`JwtClaimsParser`、`Result`、`ErrorCodes`）与 `spring-boot-starter-web`、`spring-boot-starter-security`、`spring-boot-starter-data-redis`。
+- 属于 Servlet 栈，**不能**用于 Spring Cloud Gateway（WebFlux）。网关只用 `common-contract` 的验签原语。
+- 自动配置入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 中声明 `com.kemall.common.security.config.CommonSecurityAutoConfiguration`，该配置再 `@Import(CommonMethodSecurityConfiguration.class)`。
+
+## 1. 双道校验整体链路
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as 客户端
+    participant G as 网关
+    participant S as 下游服务
+    participant F as JwtAuthenticationFilter
+    participant SC as SecurityFilterChain
+    participant B as Controller/Service
+    participant R as Redis
+
+    C->>G: Authorization: Bearer <access token>
+    G->>G: 第一道验签 + iss/aud + 会话撤销校验
+    G->>S: 转发并注入 X-User-Id / X-Session-Id 等内部头
+    S->>F: 进入 SecurityFilterChain 内的过滤器
+    F->>F: 第二道验签（access 用途）
+    F->>F: X-User-Id 与 token userId 交叉校验
+    F->>F: 写 SecurityContextHolder（权限懒加载占位）与 UserContext
+    F->>SC: 继续过滤链
+    SC->>SC: 白名单 / OPTIONS / anyRequest().authenticated()
+    SC->>B: 执行业务方法
+    B->>SC: @PreAuthorize 求值时触发权限加载
+    SC->>R: GET iam:perm:version + GET iam:perm:{version}:{cacheKey}
+    R-->>SC: 权限编码 CSV（或空）
+    B-->>C: Result JSON
+```
+
+关键点：
+
+1. 网关是唯一做"会话是否被撤销"校验的地方，下游过滤器**不做**会话撤销。
+2. 下游只做"token 是否可信 + 用户是否一致"，不做用户资料查询。
+3. 权限不在过滤器阶段加载，只在 `@PreAuthorize` 求值时才访问 Redis，因此没有权限注解的接口 Redis 成本为 0。
+
+## 2. 类与职责
+
+| 类 | 包 | 职责 |
+| --- | --- | --- |
+| `JwtSecurityProperties` | `jwt` | JWT 配置绑定 |
+| `CommonSecurityProperties` | `config` | 公共安全开关与白名单 |
+| `JwtClaimsParser` | `common-contract` | 纯验签原语 |
+| `JwtTokenVerifier` | `jwt` | 验签门面，强制 access 用途 |
+| `JwtAuthenticationFilter` | `filter` | 第二重认证过滤器 |
+| `CommonSecurityAutoConfiguration` | `config` | 自动装配入口 |
+| `CommonMethodSecurityConfiguration` | `config` | `@EnableMethodSecurity` 开关 |
+| `KemallAuthentication` | `auth` | 已认证主体 |
+| `LazyAuthoritySet` | `auth` | 懒加载权限集合 |
+| `AuthorityLoader` | `authority` | 权限加载 SPI |
+| `RedisAuthorityLoader` | `authority` | 默认 Redis 实现 |
+| `NoopAuthorityLoader` | `authority` | 兜底空实现 |
+| `LoginUser` | `model` | 登录用户模型 |
+| `UserContext` | `model` | ThreadLocal 用户上下文 |
+| `KemallAuthenticationEntryPoint` | `config` | 401 输出 |
+| `KemallAccessDeniedHandler` | `config` | 403 输出 |
+| `DesensitizeUtils` | `util` | 手机号/邮箱/姓名脱敏工具（静态方法，无 Spring 依赖） |
+
+## 3. JwtSecurityProperties
+
+前缀 `kemall.security.jwt`，由 `@EnableConfigurationProperties` 注册。
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `secret` | `String` | 无 | Base64 编码 HMAC 密钥；按环境注入。缺失时 `JwtClaimsParser` 构造抛 `IllegalStateException` |
+| `issuer` | `String` | `iam` | 签发者，验签时 `requireIssuer` 强校验 |
+| `audience` | `String` | `kemall-api` | 受众，验签时 `requireAudience` 强校验 |
+| `accessExpiration` | `long` | `1800` | Access Token 有效期（秒）。验签侧不读取，供签发方使用 |
+| `refreshExpiration` | `long` | `604800` | Refresh Token 有效期（秒）。验签侧不读取，供签发方使用 |
+
+对应 yaml：
+
+```yaml
+kemall:
+  security:
+    jwt:
+      secret: ${KEMALL_JWT_SECRET}   # Base64，按环境注入；HS256 至少 32 字节
+      issuer: iam
+      audience: kemall-api
+      access-expiration: 1800
+      refresh-expiration: 604800
+```
+
+## 4. CommonSecurityProperties
+
+前缀 `kemall.security`。
+
+| 字段 | 类型 | 默认值 | 对应配置键 | 作用 |
+| --- | --- | --- | --- | --- |
+| `filterEnabled` | `boolean` | `true` | `kemall.security.filter-enabled` | 是否装配 JWT 过滤器、默认过滤链、401/403 处理器 |
+| `methodSecurityEnabled` | `boolean` | `true` | `kemall.security.method-security.enabled` | 是否启用 `@EnableMethodSecurity` |
+| `whiteList` | `List<String>` | 空 `ArrayList` | `kemall.security.white-list` | 放行路径，Ant 风格 |
+
+`methodSecurityEnabled` 字段本身未在代码中显式读取，真正的开关是 `CommonMethodSecurityConfiguration` 上的 `@ConditionalOnProperty(prefix = "kemall.security", name = "method-security.enabled")`；两者绑定同一配置键。
+
+## 5. JwtTokenVerifier
+
+验签门面，底层委托 `JwtClaimsParser`。
+
+```java
+public JwtTokenVerifier(JwtClaimsParser parser);
+
+public LoginUser verifyAccessToken(String token);
+public JwtClaims parseAny(String token);
+```
+
+- `verifyAccessToken`：先 `parser.parse(token)`，再要求 `tokenPurpose == ACCESS`，否则抛 `BusinessException(ErrorCodes.UNAUTHORIZED)`；通过后把 claims 映射为 `LoginUser`。
+- `parseAny`：只验签，不校验用途，供签发方 refresh 流程复用。
+- 映射时只复制 `userId`、`sessionId`、`tenantId`、`shopId`、`memberId`、`platformMemberId`；`LoginUser.clientType` 不会被填充，恒为 `null`。
+
+## 6. JwtAuthenticationFilter 逐步逻辑
+
+继承 `OncePerRequestFilter`，构造参数为 `(JwtTokenVerifier, AuthorityLoader, ObjectMapper)`。
+
+处理步骤：
+
+1. 读取 `Authorization` 头。
+2. 若头存在且以 `"Bearer "` 开头：
+   1. 截取 `substring(7)` 作为 token；
+   2. `jwtTokenVerifier.verifyAccessToken(token)` 验签并要求 `ACCESS` 用途；
+   3. 读取 `X-User-Id` 头，若非空且与 token 中 userId 字符串不相等，打印 warn 并立即输出 401，**不继续过滤链**；
+   4. 构造 `KemallAuthentication(user, new LazyAuthoritySet(authorityLoader, user))` 写入 `SecurityContextHolder`；
+   5. 调用 `UserContext.set(user)` 写入请求级上下文。
+3. 若 `Authorization` 缺失或不以 `Bearer ` 开头：不做任何认证，直接继续过滤链。
+4. 若第 2 步任一环节抛 `BusinessException`、`JwtException` 或 `IllegalArgumentException`：打印 warn，输出 401，**不继续过滤链**。
+5. 过滤链执行结束后，在 `finally` 中执行 `SecurityContextHolder.clearContext()` 与 `UserContext.clear()`，保证线程复用时不串用户。
+
+行为要点：
+
+- **无 token 不会在这里返回 401**：过滤器放行，由后续 `anyRequest().authenticated()` 与 `KemallAuthenticationEntryPoint` 返回 401。白名单路径则正常进入 Controller。
+- 交叉校验只覆盖 `X-User-Id`；`X-Tenant-Id` 等头不参与校验，租户字段完全以 token claim 为准。
+- 401 响应由过滤器直接写出，不经过 `GlobalExceptionHandler`：
+
+```json
+{"code":40100,"msg":"未登录或登录已过期","data":null}
+```
+
+- 过滤器不会调用 `authorityLoader`，权限加载被推迟到 `@PreAuthorize` 求值。
+- 如果下游抛出异常，`finally` 仍会清理上下文。
+
+## 7. CommonSecurityAutoConfiguration
+
+自动配置类，`@EnableConfigurationProperties({JwtSecurityProperties.class, CommonSecurityProperties.class})` 并 `@Import(CommonMethodSecurityConfiguration.class)`。
+
+### 7.1 Bean 清单与生效条件
+
+| Bean 方法 | 返回类型 | 条件 | 说明 |
+| --- | --- | --- | --- |
+| `jwtClaimsParser` | `JwtClaimsParser` | `@ConditionalOnMissingBean` | 常驻，不受 `filter-enabled` 影响 |
+| `jwtTokenVerifier` | `JwtTokenVerifier` | `@ConditionalOnMissingBean` | 常驻 |
+| `redisAuthorityLoader` | `AuthorityLoader` | `@ConditionalOnClass(StringRedisTemplate.class)` + `@ConditionalOnMissingBean(AuthorityLoader.class)` | 默认 Redis 加载器 |
+| `noopAuthorityLoader` | `AuthorityLoader` | `@ConditionalOnMissingBean(AuthorityLoader.class)` | 无 Redis 时的兜底，保证注入不失败 |
+| `jwtAuthenticationFilter` | `JwtAuthenticationFilter` | 位于 `FilterConfiguration` 内 | 第二重认证过滤器 |
+| `jwtFilterRegistration` | `FilterRegistrationBean<JwtAuthenticationFilter>` | 同上 | `setEnabled(false)`，防止被 Servlet 容器重复注册 |
+| `kemallAuthenticationEntryPoint` | `KemallAuthenticationEntryPoint` | 同上 | 401 输出 |
+| `kemallAccessDeniedHandler` | `KemallAccessDeniedHandler` | 同上 | 403 输出 |
+| `commonSecurityFilterChain` | `SecurityFilterChain` | 同上 + `@ConditionalOnMissingBean` | 默认过滤链；服务自定义自己的链后整体退让 |
+
+`FilterConfiguration` 是静态内部 `@Configuration`，条件为：
+
+```java
+@ConditionalOnProperty(prefix = "kemall.security", name = "filter-enabled",
+        havingValue = "true", matchIfMissing = true)
+```
+
+即默认开启，`kemall.security.filter-enabled: false` 时以下 Bean 全部不创建：过滤器、注册器、401/403 处理器、默认过滤链。注意 `JwtClaimsParser`、`JwtTokenVerifier`、`AuthorityLoader` 仍然创建。
+
+两个 `AuthorityLoader` Bean 都标了 `@ConditionalOnMissingBean(AuthorityLoader.class)`：应用里只要存在任意 `AuthorityLoader` Bean（例如 IAM 的 `IamAuthorityLoader`），默认的 Redis/Noop 实现都会退让；若同时存在多个实现，用 `@Primary` 指定注入给过滤器的那一个。
+
+### 7.2 默认过滤链细节
+
+```java
+http.csrf(csrf -> csrf.disable())
+        .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .headers(h -> h.frameOptions(frame -> frame.sameOrigin()))
+        .authorizeHttpRequests(auth -> {
+            for (String path : properties.getWhiteList()) {
+                auth.requestMatchers(path).permitAll();
+            }
+            auth.requestMatchers(HttpMethod.OPTIONS).permitAll()
+                    .anyRequest().authenticated();
+        })
+        .exceptionHandling(e -> e
+                .authenticationEntryPoint(entryPoint)
+                .accessDeniedHandler(accessDeniedHandler))
+        .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+```
+
+| 配置 | 值 | 影响 |
+| --- | --- | --- |
+| CSRF | 关闭 | 无状态 API 不需要 CSRF token |
+| Session | `STATELESS` | 不创建 HttpSession，不写 JSESSIONID |
+| FrameOptions | `sameOrigin` | 允许同源 iframe（便于文档页） |
+| 白名单 | 逐条 `requestMatchers(path).permitAll()` | 顺序按配置声明 |
+| OPTIONS | 全部放行 | 预检请求不拦截 |
+| 其他请求 | `authenticated()` | 未认证交给 EntryPoint |
+| 异常处理 | EntryPoint + AccessDeniedHandler | 401/403 均为 `Result` JSON |
+| 过滤器位置 | `UsernamePasswordAuthenticationFilter` 之前 | 先于表单登录过滤器 |
+
+未配置 `cors()`；跨域请在网关或服务自身处理。安全检查表：默认链不覆盖 CORS、不允许匿名访问非白名单路径；如使用 actuator、上传等端点，需显式加入白名单。
+
+## 8. CommonMethodSecurityConfiguration
+
+```java
+@Configuration
+@EnableMethodSecurity
+@ConditionalOnProperty(prefix = "kemall.security", name = "method-security.enabled",
+        havingValue = "true", matchIfMissing = true)
+public class CommonMethodSecurityConfiguration {}
+```
+
+- 默认开启方法级安全，`@PreAuthorize`、`@PostAuthorize` 等注解生效。
+- 关闭后 `@PreAuthorize` 不再求值，也不会触发权限加载。
+- 该配置独立于 `filter-enabled`：可以关闭默认过滤链但仍保留方法级鉴权（需自行建立认证）。
+
+## 9. KemallAuthentication 与 LazyAuthoritySet
+
+### 9.1 KemallAuthentication
+
+继承 `AbstractAuthenticationToken`：
+
+| 成员 | 行为 |
+| --- | --- |
+| 构造 `KemallAuthentication(LoginUser, LazyAuthoritySet)` | 调用 `super(authorities)`，`setAuthenticated(true)` |
+| `getPrincipal()` | 返回 `LoginUser` |
+| `getCredentials()` | 恒为 `null` |
+| `getLoginUser()` | 返回 `LoginUser` |
+
+因为构造时即标记已认证，`anyRequest().authenticated()` 在过滤器写入认证后直接放行。
+
+### 9.2 LazyAuthoritySet
+
+继承 `AbstractSet<GrantedAuthority>`，是 `KemallAuthentication` 的 authorities。
+
+- `iterator()` 与 `size()` 都会先调用 `ensureLoaded()`。
+- 首次加载触发 `authorityLoader.loadAuthorities(user)`，把权限编码包装为 `SimpleGrantedAuthority` 放入 `LinkedHashSet`。
+- 加载结果与 `loaded` 标志用 `volatile` + `synchronized` 双检，同一请求内只加载一次。
+- 加载抛异常时打印 warn 并降级为空集合（fail-close），不中断请求。
+- 空编码、null 编码会被过滤。
+
+"无权限接口 0 Redis 成本"的原因：过滤器设置认证时只创建 `LazyAuthoritySet` 对象，不触发加载；只有 Spring Security 在求值 `hasAuthority(...)` 时才会遍历 authorities，从而调用 `iterator()`。没有 `@PreAuthorize` 的方法不会访问权限集合。
+
+## 10. AuthorityLoader 三兄弟
+
+### 10.1 AuthorityLoader
+
+```java
+public interface AuthorityLoader {
+    Set<String> loadAuthorities(LoginUser user);
+}
+```
+
+契约要求：加载失败应返回空集（fail-close），不得抛异常中断请求。
+
+### 10.2 NoopAuthorityLoader
+
+`loadAuthorities` 恒返回 `Set.of()`。仅在 classpath 无 Redis 且没有其他实现时作为兜底，保证过滤器注入不失败。此时所有 `@PreAuthorize` 都会因空权限而 403。
+
+### 10.3 RedisAuthorityLoader
+
+默认实现，只读 Redis，不回源 DB。
+
+处理流程：
+
+1. `user == null` 或 `sessionId` 为空 → `Set.of()`；
+2. 用 `PermissionCacheKeyBuilder.cacheKey(sessionId, tenantId, shopId, memberId, platformMemberId)` 生成逻辑 key；
+3. `GET iam:perm:version`，取不到则用 `PermissionCacheKeys.DEFAULT_VERSION`（`"0"`）；
+4. `GET iam:perm:{version}:{cacheKey}`；
+5. miss（null）→ `Set.of()`；
+6. 值为 `"-"` 或空白 → `Set.of()`（表示明确无权限）；
+7. 否则按英文逗号切分，过滤空白，收集为 `LinkedHashSet`；
+8. 任意异常 → warn 日志 + `Set.of()`（fail-close）。
+
+成本：带 `@PreAuthorize` 的请求最多 2 次 Redis GET（版本 + 条目），同一请求内只执行一次。
+
+缓存 key 的 workspace 推导（详见 [common-contract](./common-contract.md)）：
+
+- 有 `platformMemberId` → `PLATFORM`；
+- 否则有 `shopId > 0` → `SHOP`；
+- 否则有 `tenantId` → `TENANT`；
+- 否则 `NONE`。
+
+## 11. LoginUser 与 UserContext
+
+### 11.1 LoginUser
+
+`@Data @Builder`，实现 `Serializable`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `userId` | `Long` | 登录用户 ID（token `sub`） |
+| `sessionId` | `String` | 会话 ID，权限缓存 key 的组成部分 |
+| `tenantId` | `Long` | 租户 ID |
+| `shopId` | `Long` | 店铺 ID |
+| `memberId` | `Long` | 租户成员 ID |
+| `platformMemberId` | `Long` | 平台成员 ID |
+| `clientType` | `String` | 登录客户端类型，签发方可选写入；`JwtTokenVerifier` 不会填充 |
+
+工作空间判定：
+
+| 方法 | 条件 |
+| --- | --- |
+| `inTenantWorkspace()` | `tenantId != null && shopId == null && memberId != null` |
+| `inShopWorkspace()` | `tenantId != null && shopId != null && memberId != null` |
+| `inPlatformWorkspace()` | `platformMemberId != null` |
+
+### 11.2 UserContext
+
+基于 `ThreadLocal<LoginUser>` 的请求级上下文：
+
+| 方法 | 行为 |
+| --- | --- |
+| `set(LoginUser user)` | 写入当前线程 |
+| `Optional<LoginUser> current()` | 不存在时返回 `Optional.empty()` |
+| `LoginUser required()` | 不存在时抛 `IllegalStateException("当前请求未认证")` |
+| `Long currentUserId()` | 无上下文返回 `null` |
+| `Long currentTenantId()` | 无上下文返回 `null` |
+| `clear()` | 移除当前线程值 |
+
+使用建议：
+
+```java
+// 可选场景用 current()
+UserContext.current().ifPresent(u -> log.info("userId={}", u.getUserId()));
+
+// 必须登录的场景用 required()，但白名单接口不要调用
+Long tenantId = UserContext.required().getTenantId();
+```
+
+## 12. KemallAuthenticationEntryPoint 与 KemallAccessDeniedHandler
+
+| 类 | 触发时机 | HTTP | 响应体 |
+| --- | --- | --- | --- |
+| `KemallAuthenticationEntryPoint` | 未认证访问受保护资源 | 401 | `Result.fail(ErrorCodes.UNAUTHORIZED)`，即 code 40100 |
+| `KemallAccessDeniedHandler` | 已认证但过滤链层面拒绝 | 403 | `Result.fail(ErrorCodes.FORBIDDEN)`，即 code 40300 |
+
+两者都设置 `application/json` 与 UTF-8，直接写响应流。
+
+注意：`@PreAuthorize` 失败抛出的 `AccessDeniedException` 发生在 Controller 方法调用阶段，若服务引入了 `common-web`，会被其 `GlobalExceptionHandler` 捕获并返回 403 `Result`；过滤链层面的拒绝才走 `KemallAccessDeniedHandler`。两者响应体一致。
+
+## 13. 新服务接入方式
+
+### 13.1 依赖
+
+```xml
+<dependency>
+    <groupId>com.kemall</groupId>
+    <artifactId>common-security</artifactId>
+    <version>${project.version}</version>
+</dependency>
+```
+
+无需额外 `@Import`，自动配置已注册。
+
+### 13.2 配置
+
+```yaml
+spring:
+  data:
+    redis:
+      host: ${KE_REDIS_HOST:127.0.0.1}
+      port: 6379
+      database: 0
+
+kemall:
+  security:
+    filter-enabled: true
+    method-security:
+      enabled: true
+    white-list:
+      - /v1/auth/login
+      - /v1/public/**
+      - /doc.html
+      - /webjars/**
+      - /v3/api-docs
+      - /v3/api-docs/**
+      - /swagger-ui/**
+      - /favicon.ico
+      - /error
+    jwt:
+      secret: ${KEMALL_JWT_SECRET}   # 按环境注入，务必与网关/IAM 一致
+      issuer: iam
+      audience: kemall-api
+```
+
+### 13.3 使用
+
+```java
+@GetMapping("/v1/orders")
+@PreAuthorize("hasAuthority('order:order:list')")
+public Result<PageResult<OrderDto>> list(PageQuery query) {
+    Long userId = UserContext.currentUserId();
+    ...
+}
+```
+
+接入自检：
+
+1. 无 token 访问受保护接口 → 401，body 为 `Result`。
+2. 携带 refresh token 访问 → 401（用途不符）。
+3. 伪造 `X-User-Id` 与 token 不一致 → 401。
+4. 白名单接口无 token 可访问。
+5. 有 `@PreAuthorize` 的接口在 Redis 有权限时 200，无权限时 403。
+6. 同一请求内只出现一次权限加载日志（可用 debug 观察）。
+
+## 14. 自定义 AuthorityLoader
+
+默认 `RedisAuthorityLoader` 只读不回源。签发方（IAM）需要 miss 回源并回填，可用 `@Primary` 覆盖：
+
+```java
+@Component
+@Primary
+public class IamAuthorityLoader implements AuthorityLoader {
+
+    private final PermissionAppService permissionAppService;
+
+    public IamAuthorityLoader(PermissionAppService permissionAppService) {
+        this.permissionAppService = permissionAppService;
+    }
+
+    @Override
+    public Set<String> loadAuthorities(LoginUser user) {
+        if (user == null || user.getSessionId() == null || user.getSessionId().isBlank()) {
+            return Set.of();
+        }
+        PermissionScope scope = PermissionScopeFactory.resolve(
+                user.getTenantId(), user.getShopId(),
+                user.getMemberId(), user.getPlatformMemberId());
+        return permissionAppService.loadAuthorities(user.getSessionId(), scope);
+    }
+}
+```
+
+注意：由于自动配置的默认 `AuthorityLoader` 带 `@ConditionalOnMissingBean`，只要应用中存在任意实现，默认实现就不会创建；`@Primary` 用于存在多个实现时明确注入目标。自定义实现必须遵守 fail-close：异常时返回空集，不要抛出中断请求。
+
+## 15. 生产注意事项
+
+1. **密钥**：`kemall.security.jwt.secret` 只通过环境变量/配置中心注入，禁止提交到仓库；所有服务与网关必须一致，Base64 解码后满足 HS256 32 字节下限。轮换会使全部存量 token 立即失效。
+2. **时钟**：`JwtClaimsParser` 未配置允许的时钟偏移（clock skew），各服务需保证 NTP 同步，否则临界过期 token 可能表现不一致。
+3. **会话撤销**：下游不做撤销校验，撤销能力完全依赖网关；若存在绕过网关的内网直连，需要额外防护。
+4. **fail-close 可观测**：Redis 不可用或 key 缺失时权限为空，表现为 403。请对连续 403、`[SEC] 从 Redis 加载权限失败` 日志建立告警，避免把权限故障误判为业务拒绝。
+5. **权限版本**：`iam:perm:version` 递增后旧条目不会再被读取，但不会自动删除，需签发方设置 TTL 或定期清理。
+6. **上下文清理**：`finally` 已清理 `SecurityContextHolder` 与 `UserContext`；使用线程池或 `CompletableFuture` 时上下文不会传播，需要显式传 `LoginUser`。
+7. **虚拟线程**：`spring.threads.virtual.enabled=true` 下 ThreadLocal 仍按线程隔离，行为不变；但异步切换线程后上下文会丢失。
+8. **自定义过滤链**：服务若定义自己的 `SecurityFilterChain`，默认链退让。此时要么手动 `addFilterBefore` 加入 `JwtAuthenticationFilter`，要么设置 `kemall.security.filter-enabled: false` 并完全自建认证。
+9. **日志**：过滤器只记录 warn 级别失败信息，不打印 token 内容；自定义 `AuthorityLoader` 也不要记录权限码明细与 token。
+10. **脱敏**：需要输出手机号/邮箱/姓名时使用 `DesensitizeUtils.mobile/email/name`。
+
+## 16. 排错表
+
+| 现象 | 可能原因 | 处理 |
+| --- | --- | --- |
+| 启动失败，日志含 `jwt secret 未配置` | 未配置 `kemall.security.jwt.secret` | 通过环境变量注入合法 Base64 密钥 |
+| 所有带 token 请求都 401 | 密钥/issuer/audience 与签发方不一致；token 过期；用了 refresh token | 核对三方配置；确认 `tokenPurpose=ACCESS`；重新登录 |
+| 无 token 访问白名单接口正常，访问其他接口 401 | 预期行为 | 非白名单路径需要 access token |
+| 网关能通过，下游仍 401 | 下游密钥不同；`X-User-Id` 与 token 不一致 | 统一密钥；检查网关是否注入了错误的用户头 |
+| 合法 token 访问 `@PreAuthorize` 接口 403 | Redis key 缺失、版本号不匹配、权限未分配；Redis 不可用触发 fail-close | 检查 `iam:perm:version` 与 `iam:perm:{version}:{cacheKey}`；查看失败日志 |
+| 未标注 `@PreAuthorize` 的接口也 403 | 方法级安全关闭后仍被其他规则拦截，或自定义链配置了额外授权 | 检查服务自定义 `SecurityFilterChain` |
+| `@PreAuthorize` 完全不生效 | `kemall.security.method-security.enabled=false`；同类内部自调用；代理未生效 | 开启开关；通过代理调用；确认方法是 `public` |
+| `UserContext.required()` 抛 `IllegalStateException` | 白名单路径或未带 token；异步线程 | 改用 `current()`；显式传递 `LoginUser` |
+| 服务自定义链后 `UserContext` 永远为空 | 默认链退让，过滤器未加入自定义链 | 手动加入 `JwtAuthenticationFilter` 或关闭 `filter-enabled` 自建 |
+| `AuthorityLoader` 注入报多个 Bean | 应用中存在多个实现且无 `@Primary` | 给目标实现加 `@Primary` |
+| 401 响应不是 `Result` JSON | 请求被其他安全链或容器错误页处理 | 确认默认链生效；检查是否有其他 `SecurityFilterChain` / `ErrorController` 覆盖 |
+| 权限每次请求都查 Redis | 预期每请求最多 2 次 GET；若同一请求内多次查询，说明未走 `LazyAuthoritySet` | 检查是否自行构造了 `KemallAuthentication` 或直接调用 `AuthorityLoader` |
