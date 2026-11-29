@@ -5,7 +5,7 @@ import com.kemall.iam.api.dto.auth.LogoutRequest;
 import com.kemall.iam.api.dto.auth.RefreshTokenRequest;
 import com.kemall.iam.api.dto.auth.SessionInfo;
 import com.kemall.iam.api.dto.auth.TokenInfo;
-import com.kemall.iam.api.dto.common.ApiResult;
+import com.kemall.common.contract.result.Result;
 import com.kemall.iam.auth.application.service.SessionAppService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,34 +37,34 @@ public class SessionController {
 
     @Operation(summary = "刷新 Token（白名单）")
     @PostMapping("/refresh")
-    public ApiResult<TokenInfo> refresh(@Valid @RequestBody RefreshTokenRequest request) {
-        return ApiResult.success(sessionAppService.refresh(request));
+    public Result<TokenInfo> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return Result.success(sessionAppService.refresh(request));
     }
 
     @Operation(summary = "退出登录")
     @PostMapping("/logout")
-    public ApiResult<Void> logout(@RequestBody(required = false) LogoutRequest request) {
+    public Result<Void> logout(@RequestBody(required = false) LogoutRequest request) {
         sessionAppService.logout(request == null ? new LogoutRequest() : request);
-        return ApiResult.success();
+        return Result.success();
     }
 
     @Operation(summary = "修改密码（保留当前会话，撤销其他所有设备）")
     @PutMapping("/password")
-    public ApiResult<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+    public Result<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         sessionAppService.changePassword(request);
-        return ApiResult.success();
+        return Result.success();
     }
 
     @Operation(summary = "当前用户的登录设备/会话列表")
     @GetMapping("/sessions")
-    public ApiResult<List<SessionInfo>> listSessions() {
-        return ApiResult.success(sessionAppService.listSessions());
+    public Result<List<SessionInfo>> listSessions() {
+        return Result.success(sessionAppService.listSessions());
     }
 
     @Operation(summary = "踢出指定设备/会话")
     @DeleteMapping("/sessions/{sessionId}")
-    public ApiResult<Void> kickSession(@PathVariable String sessionId) {
+    public Result<Void> kickSession(@PathVariable String sessionId) {
         sessionAppService.kickSession(sessionId);
-        return ApiResult.success();
+        return Result.success();
     }
 }

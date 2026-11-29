@@ -1,7 +1,7 @@
 package com.kemall.iam.auth.domain.exception;
 
-import com.kemall.iam.shared.domain.DomainException;
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.BusinessException;
+import com.kemall.common.contract.error.ErrorCode;
 
 import java.util.Collections;
 import java.util.Map;
@@ -13,7 +13,7 @@ import java.util.Map;
  * 继承层级：
  * <pre>
  * RuntimeException
- *  └── DomainException
+ *  └── BusinessException
  *       └── AuthDomainException
  *            ├── LoginFailedException
  *            ├── AccountNotLoginAllowedException
@@ -28,7 +28,7 @@ import java.util.Map;
  *   <li>便于后续扩展认证专属能力（如携带 traceId、客户端 IP 等）</li>
  * </ul>
  */
-public abstract class AuthDomainException extends DomainException {
+public abstract class AuthDomainException extends BusinessException {
 
     private static final long serialVersionUID = 1L;
 

@@ -1,6 +1,6 @@
 package com.kemall.iam.permission.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
+import com.kemall.common.contract.result.Result;
 import com.kemall.iam.api.dto.permission.MemberRoleAssignRequest;
 import com.kemall.iam.auth.application.support.SecurityPrincipalHolder;
 import com.kemall.iam.permission.application.service.RoleAssignmentAppService;
@@ -29,20 +29,20 @@ public class RoleAssignmentController {
     @Operation(summary = "租户成员角色分配（全量覆盖）")
     @PutMapping("/tenant-members/{memberId}/roles")
     @PreAuthorize("hasAuthority('iam:member:role:assign')")
-    public ApiResult<Void> assignTenantMemberRoles(@PathVariable Long memberId,
+    public Result<Void> assignTenantMemberRoles(@PathVariable Long memberId,
                                                    @Valid @RequestBody MemberRoleAssignRequest request) {
         roleAssignmentAppService.assignTenantMemberRoles(
                 SecurityPrincipalHolder.current(), memberId, request);
-        return ApiResult.success();
+        return Result.success();
     }
 
     @Operation(summary = "平台成员角色分配（全量覆盖）")
     @PutMapping("/platform-members/{platformMemberId}/roles")
     @PreAuthorize("hasAuthority('iam:platform:role:assign')")
-    public ApiResult<Void> assignPlatformMemberRoles(@PathVariable Long platformMemberId,
+    public Result<Void> assignPlatformMemberRoles(@PathVariable Long platformMemberId,
                                                       @Valid @RequestBody MemberRoleAssignRequest request) {
         roleAssignmentAppService.assignPlatformMemberRoles(
                 SecurityPrincipalHolder.current(), platformMemberId, request);
-        return ApiResult.success();
+        return Result.success();
     }
 }

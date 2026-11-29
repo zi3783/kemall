@@ -1,12 +1,11 @@
-
 package com.kemall.iam.auth.infrastructure.security;
 
+import com.kemall.common.contract.jwt.JwtClaims;
+import com.kemall.common.security.jwt.JwtTokenVerifier;
 import com.kemall.iam.api.dto.auth.TokenInfo;
 import com.kemall.iam.auth.application.port.JwtTokenService;
 import com.kemall.iam.auth.domain.model.TokenClaims;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
@@ -23,57 +22,41 @@ import java.util.UUID;
 public class JwtTokenServiceImpl implements JwtTokenService {
 
     private final SecretKey secretKey;
-
     private final long accessTokenExpiration;
-
     private final long refreshTokenExpiration;
-
     private final String issuer;
-
     private final String audience;
+    /** 验签委托公共原语（三方唯一真源），签发仅保留生成逻辑 */
+    private final JwtTokenVerifier jwtTokenVerifier;
 
     public JwtTokenServiceImpl(
-            @Value("${iam.jwt.secret}") String secret,
-            @Value("${iam.jwt.access-expiration}") long accessTokenExpiration,
-            @Value("${iam.jwt.refresh-expiration}") long refreshTokenExpiration,
-            @Value("${iam.jwt.issuer}") String issuer,
-            @Value("${iam.jwt.audience}") String audience) {
+            @Value("${kemall.security.jwt.secret}") String secret,
+            @Value("${kemall.security.jwt.access-expiration}") long accessTokenExpiration,
+            @Value("${kemall.security.jwt.refresh-expiration}") long refreshTokenExpiration,
+            @Value("${kemall.security.jwt.issuer}") String issuer,
+            @Value("${kemall.security.jwt.audience}") String audience,
+            JwtTokenVerifier jwtTokenVerifier) {
 
-        this.secretKey = Keys.hmacShaKeyFor(
-                Decoders.BASE64.decode(secret)
-        );
-
+        this.secretKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret));
         this.accessTokenExpiration = accessTokenExpiration;
         this.refreshTokenExpiration = refreshTokenExpiration;
         this.issuer = issuer;
         this.audience = audience;
+        this.jwtTokenVerifier = jwtTokenVerifier;
     }
 
     @Override
     public String generateAccessToken(TokenClaims claims) {
-        return generateToken(
-                claims,
-                "ACCESS",
-                accessTokenExpiration
-        );
+        return generateToken(claims, "ACCESS", accessTokenExpiration);
     }
 
     @Override
     public String generateRefreshToken(TokenClaims claims) {
-        return generateToken(
-                claims,
-                "REFRESH",
-                refreshTokenExpiration
-        );
+        return generateToken(claims, "REFRESH", refreshTokenExpiration);
     }
 
-    private String generateToken(
-            TokenClaims claims,
-            String tokenPurpose,
-            long expiration) {
-
+    private String generateToken(TokenClaims claims, String tokenPurpose, long expiration) {
         Instant now = Instant.now();
-
         return Jwts.builder()
                 .issuer(issuer)
                 .subject(String.valueOf(claims.getUserId()))
@@ -95,66 +78,32 @@ public class JwtTokenServiceImpl implements JwtTokenService {
 
     @Override
     public TokenClaims parseToken(String token) {
-
-        Claims claims = Jwts.parser()
-                .verifyWith(secretKey)
-                .requireIssuer(issuer)
-                .requireAudience(audience)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-
+        JwtClaims c = jwtTokenVerifier.parseAny(token);
         return TokenClaims.builder()
-                .userId(Long.valueOf(claims.getSubject()))
-                .sessionId(claims.get("sessionId", String.class))
-                .tenantId(toLong(claims.get("tenantId")))
-                .shopId(toLong(claims.get("shopId")))
-                .memberId(toLong(claims.get("memberId")))
-                .platformMemberId(
-                        toLong(claims.get("platformMemberId"))
-                )
-                .tokenPurpose(
-                        claims.get("tokenPurpose", String.class)
-                )
+                .userId(c.getUserId())
+                .sessionId(c.getSessionId())
+                .tenantId(c.getTenantId())
+                .shopId(c.getShopId())
+                .memberId(c.getMemberId())
+                .platformMemberId(c.getPlatformMemberId())
+                .tokenPurpose(c.getTokenPurpose())
                 .build();
     }
 
     @Override
     public boolean validateToken(String token) {
         try {
-            Jwts.parser()
-                    .verifyWith(secretKey)
-                    .requireIssuer(issuer)
-                    .requireAudience(audience)
-                    .build()
-                    .parseSignedClaims(token);
-
+            jwtTokenVerifier.parseAny(token);
             return true;
-
-        } catch (JwtException | IllegalArgumentException e) {
+        } catch (Exception e) {
             return false;
         }
     }
 
-    private Long toLong(Object value) {
-        if (value == null) {
-            return null;
-        }
-
-        if (value instanceof Number) {
-            return ((Number) value).longValue();
-        }
-
-        return Long.valueOf(value.toString());
-    }
-
     @Override
     public TokenInfo createToken(TokenClaims claims) {
-
         String accessToken = generateAccessToken(claims);
-
         String refreshToken = generateRefreshToken(claims);
-
         return TokenInfo.builder()
                 .accessToken(accessToken)
                 .refreshToken(refreshToken)

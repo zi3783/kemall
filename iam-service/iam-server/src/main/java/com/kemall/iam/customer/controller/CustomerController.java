@@ -1,6 +1,6 @@
 package com.kemall.iam.customer.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
+import com.kemall.common.contract.result.Result;
 import com.kemall.iam.api.dto.customer.CustomerProfileInfo;
 import com.kemall.iam.api.dto.customer.CustomerRegisterResponse;
 import com.kemall.iam.api.dto.user.IdentityInfo;
@@ -37,28 +37,28 @@ public class CustomerController {
 
     @Operation(summary = "消费者注册（白名单）")
     @PostMapping("/register")
-    public ApiResult<CustomerRegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
-        return ApiResult.success(customerAppService.register(request));
+    public Result<CustomerRegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
+        return Result.success(customerAppService.register(request));
     }
 
     @Operation(summary = "消费者个人资料")
     @GetMapping("/profile")
-    public ApiResult<CustomerProfileInfo> profile() {
-        return ApiResult.success(
+    public Result<CustomerProfileInfo> profile() {
+        return Result.success(
                 customerAppService.getProfile(SecurityPrincipalHolder.currentUserId()));
     }
 
     @Operation(summary = "修改消费者昵称/头像")
     @PutMapping("/profile")
-    public ApiResult<Void> updateProfile(@Valid @RequestBody UpdateProfileRequest request) {
+    public Result<Void> updateProfile(@Valid @RequestBody UpdateProfileRequest request) {
         customerAppService.updateProfile(SecurityPrincipalHolder.currentUserId(), request);
-        return ApiResult.success();
+        return Result.success();
     }
 
     @Operation(summary = "消费者已绑定身份")
     @GetMapping("/identities")
-    public ApiResult<List<IdentityInfo>> identities() {
-        return ApiResult.success(
+    public Result<List<IdentityInfo>> identities() {
+        return Result.success(
                 customerAppService.listIdentities(SecurityPrincipalHolder.currentUserId()));
     }
 }

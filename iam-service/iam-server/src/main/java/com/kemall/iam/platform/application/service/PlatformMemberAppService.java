@@ -1,11 +1,11 @@
 package com.kemall.iam.platform.application.service;
 
-import com.kemall.iam.api.dto.common.PageResult;
+import com.kemall.common.contract.result.PageResult;
 import com.kemall.iam.api.dto.permission.RoleInfo;
 import com.kemall.iam.api.dto.platform.CreatePlatformMemberRequest;
 import com.kemall.iam.api.dto.platform.PlatformMemberInfo;
 import com.kemall.iam.api.enums.RoleScopeType;
-import com.kemall.iam.auth.application.model.LoginPrincipal;
+import com.kemall.common.security.model.LoginUser;
 import com.kemall.iam.permission.domain.repository.RoleAssignmentRepository;
 import com.kemall.iam.platform.domain.exception.PlatformBusinessException;
 import com.kemall.iam.platform.domain.exception.PlatformErrorCode;
@@ -42,7 +42,7 @@ public class PlatformMemberAppService {
     private final UserAccountRepository userAccountRepository;
     private final PlatformSessionRevoker platformSessionRevoker;
 
-    public PageResult<PlatformMemberInfo> page(LoginPrincipal principal, String keyword,
+    public PageResult<PlatformMemberInfo> page(LoginUser principal, String keyword,
                                                Integer status, int page, int size) {
         platformAccessPolicy.requirePlatformWorkspace(principal);
         validateStatus(status);
@@ -56,7 +56,7 @@ public class PlatformMemberAppService {
         return PageResult.of(records, total, params.page(), params.size());
     }
 
-    public PlatformMemberInfo get(LoginPrincipal principal, Long platformMemberId) {
+    public PlatformMemberInfo get(LoginUser principal, Long platformMemberId) {
         platformAccessPolicy.requirePlatformWorkspace(principal);
         PlatformMember member = requireMember(platformMemberId);
         List<RoleInfo> roles = roleAssignmentRepository.findPlatformRoles(platformMemberId)
@@ -80,7 +80,7 @@ public class PlatformMemberAppService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public PlatformMemberInfo create(LoginPrincipal principal, CreatePlatformMemberRequest request) {
+    public PlatformMemberInfo create(LoginUser principal, CreatePlatformMemberRequest request) {
         platformAccessPolicy.requirePlatformWorkspace(principal);
 
         UserAccount user = resolveUser(request);
@@ -116,7 +116,7 @@ public class PlatformMemberAppService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void changeStatus(LoginPrincipal principal, Long platformMemberId, Integer targetStatus) {
+    public void changeStatus(LoginUser principal, Long platformMemberId, Integer targetStatus) {
         platformAccessPolicy.requirePlatformWorkspace(principal);
         PlatformMember member = requireMember(platformMemberId);
         if (targetStatus == null || (targetStatus != 1 && targetStatus != 2)) {

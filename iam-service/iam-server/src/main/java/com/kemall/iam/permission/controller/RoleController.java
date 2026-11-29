@@ -1,6 +1,6 @@
 package com.kemall.iam.permission.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
+import com.kemall.common.contract.result.Result;
 import com.kemall.iam.api.dto.permission.RoleDetailInfo;
 import com.kemall.iam.api.dto.permission.RoleInfo;
 import com.kemall.iam.api.dto.permission.RolePermissionPatchRequest;
@@ -34,23 +34,23 @@ public class RoleController {
     @Operation(summary = "当前工作空间下的角色列表")
     @GetMapping
     @PreAuthorize("hasAuthority('iam:role:list')")
-    public ApiResult<List<RoleInfo>> listRoles() {
-        return ApiResult.success(permissionAppService.listRoles(SecurityPrincipalHolder.current()));
+    public Result<List<RoleInfo>> listRoles() {
+        return Result.success(permissionAppService.listRoles(SecurityPrincipalHolder.current()));
     }
 
     @Operation(summary = "角色详情（含已关联权限）")
     @GetMapping("/{roleId}")
     @PreAuthorize("hasAuthority('iam:role:read')")
-    public ApiResult<RoleDetailInfo> getRole(@PathVariable Long roleId) {
-        return ApiResult.success(permissionAppService.getRole(SecurityPrincipalHolder.current(), roleId));
+    public Result<RoleDetailInfo> getRole(@PathVariable Long roleId) {
+        return Result.success(permissionAppService.getRole(SecurityPrincipalHolder.current(), roleId));
     }
 
     @Operation(summary = "角色-权限增量关联")
     @PatchMapping("/{roleId}/permissions")
     @PreAuthorize("hasAuthority('iam:role:permission:update')")
-    public ApiResult<Void> patchRolePermissions(@PathVariable Long roleId,
+    public Result<Void> patchRolePermissions(@PathVariable Long roleId,
                                                 @Valid @RequestBody RolePermissionPatchRequest request) {
         permissionAppService.patchRolePermissions(SecurityPrincipalHolder.current(), roleId, request);
-        return ApiResult.success();
+        return Result.success();
     }
 }

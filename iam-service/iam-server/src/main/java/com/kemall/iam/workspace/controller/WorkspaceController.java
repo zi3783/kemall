@@ -1,6 +1,6 @@
 package com.kemall.iam.workspace.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
+import com.kemall.common.contract.result.Result;
 import com.kemall.iam.api.dto.workspace.SwitchWorkspaceRequest;
 import com.kemall.iam.api.dto.workspace.SwitchWorkspaceResponse;
 import com.kemall.iam.api.dto.workspace.WorkspaceInfo;
@@ -31,24 +31,24 @@ public class WorkspaceController {
 
     @Operation(summary = "我可见的工作空间列表")
     @GetMapping
-    public ApiResult<List<WorkspaceInfo>> listWorkspaces() {
-        return ApiResult.success(workspaceAppService.listWorkspaces(
+    public Result<List<WorkspaceInfo>> listWorkspaces() {
+        return Result.success(workspaceAppService.listWorkspaces(
                 SecurityPrincipalHolder.currentUserId()));
     }
 
     @Operation(summary = "当前工作空间")
     @GetMapping("/current")
-    public ApiResult<WorkspaceInfo> currentWorkspace() {
-        return ApiResult.success(workspaceAppService.currentWorkspace(
+    public Result<WorkspaceInfo> currentWorkspace() {
+        return Result.success(workspaceAppService.currentWorkspace(
                 SecurityPrincipalHolder.currentUserId(),
                 SecurityPrincipalHolder.currentSessionId()));
     }
 
     @Operation(summary = "切换工作空间（重新签发 Token）")
     @PostMapping("/switch")
-    public ApiResult<SwitchWorkspaceResponse> switchWorkspace(
+    public Result<SwitchWorkspaceResponse> switchWorkspace(
             @Valid @RequestBody SwitchWorkspaceRequest request) {
-        return ApiResult.success(workspaceAppService.switchWorkspace(
+        return Result.success(workspaceAppService.switchWorkspace(
                 SecurityPrincipalHolder.currentUserId(),
                 SecurityPrincipalHolder.currentSessionId(),
                 request));

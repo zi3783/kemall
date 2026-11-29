@@ -1,6 +1,6 @@
 package com.kemall.iam.workspace.domain.exception;
 
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.ErrorCode;
 
 /**
  * 成员关系存在，但租户/店铺/平台侧状态不允许进入。

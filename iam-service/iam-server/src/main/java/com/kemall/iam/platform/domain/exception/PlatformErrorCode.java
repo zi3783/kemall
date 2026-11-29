@@ -1,6 +1,6 @@
 package com.kemall.iam.platform.domain.exception;
 
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.ErrorCode;
 
 /**
  * 平台管理子域错误码。

@@ -1,7 +1,7 @@
 package com.kemall.iam.tenancy.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
-import com.kemall.iam.api.dto.common.PageResult;
+import com.kemall.common.contract.result.Result;
+import com.kemall.common.contract.result.PageResult;
 import com.kemall.iam.api.dto.tenancy.CreateShopRequest;
 import com.kemall.iam.api.dto.tenancy.ShopInfo;
 import com.kemall.iam.api.dto.tenancy.UpdateShopStatusRequest;
@@ -35,37 +35,37 @@ public class ShopController {
     @Operation(summary = "店铺分页查询")
     @GetMapping
     @PreAuthorize("hasAuthority('iam:shop:list')")
-    public ApiResult<PageResult<ShopInfo>> page(
+    public Result<PageResult<ShopInfo>> page(
             @RequestParam(required = false) Long tenantId,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Integer status,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResult.success(shopAppService.page(
+        return Result.success(shopAppService.page(
                 SecurityPrincipalHolder.current(), tenantId, keyword, status, page, size));
     }
 
     @Operation(summary = "店铺详情")
     @GetMapping("/{shopId}")
     @PreAuthorize("hasAuthority('iam:shop:read')")
-    public ApiResult<ShopInfo> get(@PathVariable Long shopId) {
-        return ApiResult.success(shopAppService.get(SecurityPrincipalHolder.current(), shopId));
+    public Result<ShopInfo> get(@PathVariable Long shopId) {
+        return Result.success(shopAppService.get(SecurityPrincipalHolder.current(), shopId));
     }
 
     @Operation(summary = "创建店铺")
     @PostMapping
     @PreAuthorize("hasAuthority('iam:shop:create')")
-    public ApiResult<ShopInfo> create(@Valid @RequestBody CreateShopRequest request) {
-        return ApiResult.success(shopAppService.create(SecurityPrincipalHolder.current(), request));
+    public Result<ShopInfo> create(@Valid @RequestBody CreateShopRequest request) {
+        return Result.success(shopAppService.create(SecurityPrincipalHolder.current(), request));
     }
 
     @Operation(summary = "店铺状态变更")
     @PatchMapping("/{shopId}/status")
     @PreAuthorize("hasAuthority('iam:shop:status')")
-    public ApiResult<Void> changeStatus(@PathVariable Long shopId,
+    public Result<Void> changeStatus(@PathVariable Long shopId,
                                         @Valid @RequestBody UpdateShopStatusRequest request) {
         shopAppService.changeStatus(
                 SecurityPrincipalHolder.current(), shopId, request.getStatus());
-        return ApiResult.success();
+        return Result.success();
     }
 }

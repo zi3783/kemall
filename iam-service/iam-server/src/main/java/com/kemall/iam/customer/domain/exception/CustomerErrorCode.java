@@ -1,6 +1,6 @@
 package com.kemall.iam.customer.domain.exception;
 
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.ErrorCode;
 
 /**
  * 消费者子域错误码。

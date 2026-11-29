@@ -34,8 +34,9 @@ spring:
           max-idle: 16
           min-idle: 4
 
-iam:
+kemall:
   security:
+    # IAM 复用 common-security 的 JWT 过滤器与默认 SecurityFilterChain
     white-list:
       - /api/iam/v1/auth/login
       - /api/iam/v1/auth/refresh
@@ -50,14 +51,16 @@ iam:
       - /swagger-ui/**
       - /swagger-ui.html
       - /error
-  jwt:
-    # Base64 编码的随机密钥，HS256 至少需要 32 字节
-    secret: mK3vT9xQ2pL7wR5nY8cJ4hF6bD1sA0zGqW2eU7iO9rPk
-    # 单位：秒
-    access-expiration: 1800
-    refresh-expiration: 604800
-    issuer: iam
-    audience: kemall-api
+    jwt:
+      # Base64 编码的随机密钥，HS256 至少需要 32 字节
+      secret: mK3vT9xQ2pL7wR5nY8cJ4hF6bD1sA0zGqW2eU7iO9rPk
+      # 单位：秒
+      access-expiration: 1800
+      refresh-expiration: 604800
+      issuer: iam
+      audience: kemall-api
+
+iam:
   verification:
     # 验证码有效期（秒）
     ttl-seconds: 300

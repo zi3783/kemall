@@ -2,6 +2,7 @@ package com.kemall.iam.auth.infrastructure.redis;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kemall.common.contract.constant.IamSessionKeys;
 import com.kemall.iam.auth.application.port.SessionStore;
 import com.kemall.iam.auth.domain.exception.SessionInvalidException;
 import com.kemall.iam.auth.domain.model.AuthSession;
@@ -35,8 +36,8 @@ import java.util.Set;
 @Slf4j
 public class RedisSessionStore implements SessionStore {
 
-    private static final String SESSION_PREFIX = "iam:session:";
-    private static final String USER_INDEX_PREFIX = "iam:user:sessions:";
+    private static final String SESSION_PREFIX = IamSessionKeys.SESSION_PREFIX;
+    private static final String USER_INDEX_PREFIX = IamSessionKeys.USER_SESSIONS_PREFIX;
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -190,11 +191,11 @@ public class RedisSessionStore implements SessionStore {
     }
 
     private String sessionKey(String sessionId) {
-        return SESSION_PREFIX + sessionId;
+        return IamSessionKeys.sessionKey(sessionId);
     }
 
     private String userIndexKey(Long userId) {
-        return USER_INDEX_PREFIX + userId;
+        return IamSessionKeys.userSessionsKey(userId);
     }
 
     private String sha256(String value) {

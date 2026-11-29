@@ -1,7 +1,7 @@
 package com.kemall.iam.user.domain.exception;
 
-import com.kemall.iam.shared.domain.DomainException;
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.BusinessException;
+import com.kemall.common.contract.error.ErrorCode;
 
 import java.util.Map;
 
@@ -10,7 +10,7 @@ import java.util.Map;
  * <p>
  * 统一异常锚点，便于全局异常处理器按子域拦截与日志分级。
  */
-public abstract class UserDomainException extends DomainException {
+public abstract class UserDomainException extends BusinessException {
 
     private static final long serialVersionUID = 1L;
 

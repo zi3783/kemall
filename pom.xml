@@ -9,19 +9,8 @@
     <version>1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <modules>
-        <module>kemall-gateway</module>
-        <module>kemall-user</module>
-        <module>kemall-account</module>
-        <module>kemall-trade</module>
-        <module>kemall-production</module>
-        <module>kemall-inventory</module>
-        <module>kemall-cart</module>
-        <module>kemall-pay</module>
-        <module>kemall-common</module>
-        <module>kemall-seckill</module>
-        <module>kemall-data-sync</module>
-        <module>kemall-search</module>
-        <module>account</module>
+        <module>common</module>
+        <module>gateway</module>
         <module>iam-service</module>
     </modules>
 

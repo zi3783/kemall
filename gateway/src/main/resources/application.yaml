@@ -1,0 +1,43 @@
+server:
+  port: 10080
+
+spring:
+  application:
+    name: gateway
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${ke.addr:127.0.0.1}:8848
+    gateway:
+      routes:
+        - id: iam-service
+          uri: lb://iam-service
+          predicates:
+            - Path=/api/iam/**
+  data:
+    redis:
+      host: ${ke.addr:127.0.0.1}
+      port: 6379
+      database: 0
+      timeout: 5s
+
+kemall:
+  security:
+    jwt:
+      # 与 IAM 共用同一 Base64 密钥
+      secret: mK3vT9xQ2pL7wR5nY8cJ4hF6bD1sA0zGqW2eU7iO9rPk
+      issuer: iam
+      audience: kemall-api
+  gateway:
+    white-list:
+      - /api/iam/v1/auth/login
+      - /api/iam/v1/auth/refresh
+      - /api/iam/v1/user/register
+      - /api/iam/v1/user/password/reset
+      - /api/iam/v1/user/verification-code
+      - /api/iam/v1/customer/register
+      - /doc.html
+      - /webjars/**
+      - /v3/api-docs/**
+      - /swagger-ui/**
+      - /error

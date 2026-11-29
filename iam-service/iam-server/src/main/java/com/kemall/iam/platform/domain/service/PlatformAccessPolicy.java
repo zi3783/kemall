@@ -1,6 +1,6 @@
 package com.kemall.iam.platform.domain.service;
 
-import com.kemall.iam.auth.application.model.LoginPrincipal;
+import com.kemall.common.security.model.LoginUser;
 import com.kemall.iam.platform.domain.exception.PlatformBusinessException;
 import com.kemall.iam.platform.domain.exception.PlatformErrorCode;
 import org.springframework.stereotype.Component;
@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class PlatformAccessPolicy {
 
-    public void requirePlatformWorkspace(LoginPrincipal principal) {
+    public void requirePlatformWorkspace(LoginUser principal) {
         if (principal.getPlatformMemberId() == null) {
             throw new PlatformBusinessException(PlatformErrorCode.PLATFORM_ACCESS_DENIED);
         }

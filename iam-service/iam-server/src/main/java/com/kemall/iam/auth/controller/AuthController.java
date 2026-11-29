@@ -2,7 +2,7 @@ package com.kemall.iam.auth.controller;
 
 import com.kemall.iam.api.dto.auth.LoginRequest;
 import com.kemall.iam.api.dto.auth.LoginResponse;
-import com.kemall.iam.api.dto.common.ApiResult;
+import com.kemall.common.contract.result.Result;
 import com.kemall.iam.auth.application.service.AuthAppService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,9 +27,9 @@ public class AuthController {
      */
     @Operation(summary = "用户登录")
     @PostMapping("/login")
-    public ApiResult<LoginResponse> login(
+    public Result<LoginResponse> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest servletRequest) {
-        return ApiResult.success(authAppService.login(request, servletRequest));
+        return Result.success(authAppService.login(request, servletRequest));
     }
 }

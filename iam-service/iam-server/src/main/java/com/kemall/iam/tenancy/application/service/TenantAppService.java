@@ -1,10 +1,10 @@
 package com.kemall.iam.tenancy.application.service;
 
-import com.kemall.iam.api.dto.common.PageResult;
+import com.kemall.common.contract.result.PageResult;
 import com.kemall.iam.api.dto.tenancy.CreateTenantRequest;
 import com.kemall.iam.api.dto.tenancy.TenantInfo;
 import com.kemall.iam.api.enums.TenantStatus;
-import com.kemall.iam.auth.application.model.LoginPrincipal;
+import com.kemall.common.security.model.LoginUser;
 import com.kemall.iam.tenancy.application.support.AfterCommitExecutor;
 import com.kemall.iam.tenancy.application.support.PageParams;
 import com.kemall.iam.tenancy.domain.exception.TenancyBusinessException;
@@ -35,7 +35,7 @@ public class TenantAppService {
     private final TenantAccessPolicy tenantAccessPolicy;
     private final MembershipSessionRevoker membershipSessionRevoker;
 
-    public PageResult<TenantInfo> page(LoginPrincipal principal, String keyword,
+    public PageResult<TenantInfo> page(LoginUser principal, String keyword,
                                        Integer status, int page, int size) {
         tenantAccessPolicy.requirePlatform(principal);
         validateStatus(status);
@@ -49,13 +49,13 @@ public class TenantAppService {
         return PageResult.of(records, total, params.page(), params.size());
     }
 
-    public TenantInfo get(LoginPrincipal principal, Long tenantId) {
+    public TenantInfo get(LoginUser principal, Long tenantId) {
         tenantAccessPolicy.requireTenantReadable(principal, tenantId);
         return toInfo(requireTenant(tenantId));
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public TenantInfo create(LoginPrincipal principal, CreateTenantRequest request) {
+    public TenantInfo create(LoginUser principal, CreateTenantRequest request) {
         tenantAccessPolicy.requirePlatform(principal);
         if (tenantRepository.existsByCode(request.getTenantCode())) {
             throw new TenancyBusinessException(TenancyErrorCode.TENANT_CODE_DUPLICATED,
@@ -79,7 +79,7 @@ public class TenantAppService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void changeStatus(LoginPrincipal principal, Long tenantId, Integer targetStatus) {
+    public void changeStatus(LoginUser principal, Long tenantId, Integer targetStatus) {
         tenantAccessPolicy.requirePlatform(principal);
         Tenant tenant = requireTenant(tenantId);
         TenantStatus target = TenantStatus.fromCode(targetStatus);

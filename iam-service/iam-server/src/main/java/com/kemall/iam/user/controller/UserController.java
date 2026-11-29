@@ -1,6 +1,6 @@
 package com.kemall.iam.user.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
+import com.kemall.common.contract.result.Result;
 import com.kemall.iam.api.dto.user.BindIdentityRequest;
 import com.kemall.iam.api.dto.user.CurrentUserInfo;
 import com.kemall.iam.api.dto.user.IdentityInfo;
@@ -37,42 +37,42 @@ public class UserController {
 
     @Operation(summary = "当前登录用户信息")
     @GetMapping("/me")
-    public ApiResult<CurrentUserInfo> currentUser() {
-        return ApiResult.success(userProfileAppService.getCurrentUser(SecurityPrincipalHolder.currentUserId()));
+    public Result<CurrentUserInfo> currentUser() {
+        return Result.success(userProfileAppService.getCurrentUser(SecurityPrincipalHolder.currentUserId()));
     }
 
     @Operation(summary = "本人资料")
     @GetMapping("/profile")
-    public ApiResult<UserProfileInfo> myProfile() {
-        return ApiResult.success(userProfileAppService.getMyProfile(SecurityPrincipalHolder.currentUserId()));
+    public Result<UserProfileInfo> myProfile() {
+        return Result.success(userProfileAppService.getMyProfile(SecurityPrincipalHolder.currentUserId()));
     }
 
     @Operation(summary = "他人公开资料")
     @GetMapping("/profile/{userId}")
-    public ApiResult<PublicUserProfile> publicProfile(@PathVariable Long userId) {
-        return ApiResult.success(userProfileAppService.getPublicProfile(userId));
+    public Result<PublicUserProfile> publicProfile(@PathVariable Long userId) {
+        return Result.success(userProfileAppService.getPublicProfile(userId));
     }
 
     @Operation(summary = "修改昵称/头像")
     @PutMapping("/profile")
-    public ApiResult<Void> updateProfile(@Valid @RequestBody UpdateProfileRequest request) {
+    public Result<Void> updateProfile(@Valid @RequestBody UpdateProfileRequest request) {
         userProfileAppService.updateProfile(SecurityPrincipalHolder.currentUserId(), request);
-        return ApiResult.success();
+        return Result.success();
     }
 
     @Operation(summary = "绑定手机号/邮箱")
     @PostMapping("/identity/bind")
-    public ApiResult<IdentityInfo> bindIdentity(@Valid @RequestBody BindIdentityRequest request) {
-        return ApiResult.success(userProfileAppService.bindIdentity(
+    public Result<IdentityInfo> bindIdentity(@Valid @RequestBody BindIdentityRequest request) {
+        return Result.success(userProfileAppService.bindIdentity(
                 SecurityPrincipalHolder.currentUserId(), request));
     }
 
     @Operation(summary = "解绑手机号/邮箱")
     @DeleteMapping("/identity/{identityType}")
-    public ApiResult<Void> unbindIdentity(@PathVariable IdentityType identityType,
+    public Result<Void> unbindIdentity(@PathVariable IdentityType identityType,
                                           @Valid @RequestBody UnbindIdentityRequest request) {
         userProfileAppService.unbindIdentity(
                 SecurityPrincipalHolder.currentUserId(), identityType, request);
-        return ApiResult.success();
+        return Result.success();
     }
 }

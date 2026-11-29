@@ -1,7 +1,7 @@
 package com.kemall.iam.workspace.domain.exception;
 
 import com.kemall.iam.api.enums.WorkspaceType;
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.ErrorCode;
 
 /**
  * 工作空间子域错误码。

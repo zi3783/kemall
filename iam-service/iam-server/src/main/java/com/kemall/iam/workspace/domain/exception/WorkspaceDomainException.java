@@ -1,14 +1,14 @@
 package com.kemall.iam.workspace.domain.exception;
 
-import com.kemall.iam.shared.domain.DomainException;
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.BusinessException;
+import com.kemall.common.contract.error.ErrorCode;
 
 import java.util.Map;
 
 /**
  * 工作空间子域异常基类。
  */
-public abstract class WorkspaceDomainException extends DomainException {
+public abstract class WorkspaceDomainException extends BusinessException {
 
     private static final long serialVersionUID = 1L;
 

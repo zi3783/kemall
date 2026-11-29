@@ -1,7 +1,7 @@
 package com.kemall.iam.permission.application.support;
 
+import com.kemall.common.security.model.LoginUser;
 import com.kemall.iam.api.enums.WorkspaceType;
-import com.kemall.iam.auth.application.model.LoginPrincipal;
 import com.kemall.iam.auth.domain.model.AuthSession;
 import com.kemall.iam.permission.domain.model.PermissionScope;
 
@@ -13,17 +13,12 @@ public final class PermissionScopeFactory {
     private PermissionScopeFactory() {
     }
 
-    public static PermissionScope from(LoginPrincipal principal) {
-        return resolve(principal.getTenantId(), principal.getShopId(),
-                principal.getMemberId(), principal.getPlatformMemberId());
-    }
-
     public static PermissionScope from(AuthSession session) {
         return resolve(session.getTenantId(), session.getShopId(),
                 session.getMemberId(), session.getPlatformMemberId());
     }
 
-    private static PermissionScope resolve(Long tenantId, Long shopId,
+    public static PermissionScope resolve(Long tenantId, Long shopId,
                                            Long memberId, Long platformMemberId) {
         if (platformMemberId != null) {
             return new PermissionScope(WorkspaceType.PLATFORM, 0L, null, platformMemberId);
@@ -35,5 +30,9 @@ public final class PermissionScopeFactory {
             return new PermissionScope(WorkspaceType.TENANT, tenantId, memberId, null);
         }
         return new PermissionScope(WorkspaceType.NONE, null, null, null);
+    }
+
+    public static PermissionScope from(LoginUser principal) {
+        return resolve(principal.getTenantId(), principal.getShopId(), principal.getMemberId(), principal.getPlatformMemberId());
     }
 }

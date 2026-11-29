@@ -1,0 +1,18 @@
+package com.kemall.common.contract.error;
+
+/**
+ * 服务错误码分段约定。
+ */
+public final class ErrorCodeSegment {
+
+    public static final int COMMON = 40000;
+    public static final int GATEWAY = 10000;
+    public static final int IAM = 20000;
+    public static final int PRODUCT = 30000;
+    public static final int TRADE = 40000;
+    public static final int PAY = 50000;
+    public static final int MARKETING = 60000;
+
+    private ErrorCodeSegment() {
+    }
+}

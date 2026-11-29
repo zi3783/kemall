@@ -1,10 +1,10 @@
 package com.kemall.iam.tenancy.application.service;
 
-import com.kemall.iam.api.dto.common.PageResult;
+import com.kemall.common.contract.result.PageResult;
 import com.kemall.iam.api.dto.tenancy.AddTenantMemberRequest;
 import com.kemall.iam.api.dto.tenancy.TenantMemberInfo;
 import com.kemall.iam.api.enums.MemberType;
-import com.kemall.iam.auth.application.model.LoginPrincipal;
+import com.kemall.common.security.model.LoginUser;
 import com.kemall.iam.tenancy.application.support.AfterCommitExecutor;
 import com.kemall.iam.tenancy.application.support.PageParams;
 import com.kemall.iam.tenancy.domain.exception.ShopNotFoundException;
@@ -49,7 +49,7 @@ public class TenantMemberAppService {
     private final MembershipAuthorizationCleaner membershipAuthorizationCleaner;
     private final UserAccountRepository userAccountRepository;
 
-    public PageResult<TenantMemberInfo> page(LoginPrincipal principal, Long tenantIdParam,
+    public PageResult<TenantMemberInfo> page(LoginUser principal, Long tenantIdParam,
                                              Long shopIdParam, Integer memberType,
                                              Integer status, int page, int size) {
         Long tenantId;
@@ -89,7 +89,7 @@ public class TenantMemberAppService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public Long add(LoginPrincipal principal, AddTenantMemberRequest request) {
+    public Long add(LoginUser principal, AddTenantMemberRequest request) {
         if (tenantAccessPolicy.isShopWorkspace(principal)) {
             throw new TenancyBusinessException(TenancyErrorCode.TENANCY_ACCESS_DENIED);
         }
@@ -142,7 +142,7 @@ public class TenantMemberAppService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void changeStatus(LoginPrincipal principal, Long memberId,
+    public void changeStatus(LoginUser principal, Long memberId,
                              Long tenantIdParam, Integer targetStatus) {
         Long tenantId = resolveTenantForWrite(principal, tenantIdParam);
         TenantMember member = membershipBelongingService.requireMemberOfTenant(tenantId, memberId);
@@ -163,7 +163,7 @@ public class TenantMemberAppService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void remove(LoginPrincipal principal, Long memberId, Long tenantIdParam) {
+    public void remove(LoginUser principal, Long memberId, Long tenantIdParam) {
         Long tenantId = resolveTenantForWrite(principal, tenantIdParam);
         TenantMember member = membershipBelongingService.requireMemberOfTenant(tenantId, memberId);
         if (member.isRemoved()) {
@@ -178,7 +178,7 @@ public class TenantMemberAppService {
 
     // ==================== Utils ====================
 
-    private Long resolveTenantForWrite(LoginPrincipal principal, Long tenantIdParam) {
+    private Long resolveTenantForWrite(LoginUser principal, Long tenantIdParam) {
         if (tenantAccessPolicy.isShopWorkspace(principal)) {
             throw new TenancyBusinessException(TenancyErrorCode.TENANCY_ACCESS_DENIED);
         }

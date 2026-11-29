@@ -1,6 +1,6 @@
 package com.kemall.iam.auth.domain.exception;
 
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.ErrorCode;
 
 /**
  * 认证子域错误码。

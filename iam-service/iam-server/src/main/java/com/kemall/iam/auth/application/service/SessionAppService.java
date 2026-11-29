@@ -59,7 +59,7 @@ public class SessionAppService {
     private final PasswordEncoder passwordEncoder;
     private final RedissonClient redissonClient;
 
-    @Value("${iam.jwt.refresh-expiration}")
+    @Value("${kemall.security.jwt.refresh-expiration}")
     private long refreshExpirationSec;
 
     private static final String REFRESH_LOCK_PREFIX = "iam:lock:refresh:";

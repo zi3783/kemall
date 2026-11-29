@@ -1,6 +1,6 @@
 package com.kemall.iam.api.dto.auth;
 
-import com.kemall.iam.api.enums.UserType;
+import com.kemall.common.contract.enums.UserType;
 import lombok.Builder;
 import lombok.Data;
 

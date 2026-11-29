@@ -46,7 +46,7 @@ public class WorkspaceAppService {
     private final JwtTokenService jwtTokenService;
     private final RedissonClient redissonClient;
 
-    @Value("${iam.jwt.refresh-expiration}")
+    @Value("${kemall.security.jwt.refresh-expiration}")
     private long refreshExpirationSec;
 
     /**

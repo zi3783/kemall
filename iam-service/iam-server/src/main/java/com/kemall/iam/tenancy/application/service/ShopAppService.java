@@ -1,10 +1,10 @@
 package com.kemall.iam.tenancy.application.service;
 
-import com.kemall.iam.api.dto.common.PageResult;
+import com.kemall.common.contract.result.PageResult;
 import com.kemall.iam.api.dto.tenancy.CreateShopRequest;
 import com.kemall.iam.api.dto.tenancy.ShopInfo;
 import com.kemall.iam.api.enums.ShopStatus;
-import com.kemall.iam.auth.application.model.LoginPrincipal;
+import com.kemall.common.security.model.LoginUser;
 import com.kemall.iam.tenancy.application.support.AfterCommitExecutor;
 import com.kemall.iam.tenancy.application.support.PageParams;
 import com.kemall.iam.tenancy.domain.exception.ShopNotFoundException;
@@ -38,7 +38,7 @@ public class ShopAppService {
     private final MembershipBelongingService membershipBelongingService;
     private final MembershipSessionRevoker membershipSessionRevoker;
 
-    public PageResult<ShopInfo> page(LoginPrincipal principal, Long tenantIdParam, String keyword,
+    public PageResult<ShopInfo> page(LoginUser principal, Long tenantIdParam, String keyword,
                                      Integer status, int page, int size) {
         validateStatus(status);
         PageParams params = PageParams.of(page, size);
@@ -63,14 +63,14 @@ public class ShopAppService {
         return PageResult.of(records, total, params.page(), params.size());
     }
 
-    public ShopInfo get(LoginPrincipal principal, Long shopId) {
+    public ShopInfo get(LoginUser principal, Long shopId) {
         Shop shop = requireShop(shopId);
         checkReadable(principal, shop);
         return toInfo(shop);
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public ShopInfo create(LoginPrincipal principal, CreateShopRequest request) {
+    public ShopInfo create(LoginUser principal, CreateShopRequest request) {
         if (tenantAccessPolicy.isShopWorkspace(principal)) {
             throw new TenancyBusinessException(TenancyErrorCode.TENANCY_ACCESS_DENIED);
         }
@@ -101,7 +101,7 @@ public class ShopAppService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void changeStatus(LoginPrincipal principal, Long shopId, Integer targetStatus) {
+    public void changeStatus(LoginUser principal, Long shopId, Integer targetStatus) {
         if (tenantAccessPolicy.isShopWorkspace(principal)) {
             throw new TenancyBusinessException(TenancyErrorCode.TENANCY_ACCESS_DENIED);
         }
@@ -123,7 +123,7 @@ public class ShopAppService {
         log.info("[TENANCY] 店铺状态变更 shopId={} status={}", shopId, targetStatus);
     }
 
-    private PageResult<ShopInfo> pageOwnShop(LoginPrincipal principal, String keyword,
+    private PageResult<ShopInfo> pageOwnShop(LoginUser principal, String keyword,
                                              Integer status, PageParams params) {
         Long shopId = principal.getShopId();
         if (shopId == null) {
@@ -146,7 +146,7 @@ public class ShopAppService {
         return shop.getShopCode().contains(keyword) || shop.getShopName().contains(keyword);
     }
 
-    private void checkReadable(LoginPrincipal principal, Shop shop) {
+    private void checkReadable(LoginUser principal, Shop shop) {
         if (tenantAccessPolicy.isPlatform(principal)) {
             return;
         }

@@ -1,6 +1,6 @@
 package com.kemall.iam.user.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
+import com.kemall.common.contract.result.Result;
 import com.kemall.iam.api.dto.user.RegisterRequest;
 import com.kemall.iam.api.dto.user.RegisterResponse;
 import com.kemall.iam.api.dto.user.ResetPasswordRequest;
@@ -31,21 +31,21 @@ public class AccountController {
 
     @Operation(summary = "账号注册")
     @PostMapping("/register")
-    public ApiResult<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
-        return ApiResult.success(accountAppService.register(request));
+    public Result<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
+        return Result.success(accountAppService.register(request));
     }
 
     @Operation(summary = "密码重置（手机号/邮箱 + 验证码）")
     @PostMapping("/password/reset")
-    public ApiResult<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+    public Result<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         accountAppService.resetPassword(request);
-        return ApiResult.success();
+        return Result.success();
     }
 
     @Operation(summary = "发送验证码")
     @PostMapping("/verification-code")
-    public ApiResult<VerificationCodeResponse> sendVerificationCode(
+    public Result<VerificationCodeResponse> sendVerificationCode(
             @Valid @RequestBody SendVerificationCodeRequest request) {
-        return ApiResult.success(verificationCodeAppService.send(request));
+        return Result.success(verificationCodeAppService.send(request));
     }
 }

@@ -2,7 +2,7 @@ package com.kemall.iam.permission.application.service;
 
 import com.kemall.iam.api.dto.permission.MemberRoleAssignRequest;
 import com.kemall.iam.api.enums.WorkspaceType;
-import com.kemall.iam.auth.application.model.LoginPrincipal;
+import com.kemall.common.security.model.LoginUser;
 import com.kemall.iam.permission.application.port.PermissionCache;
 import com.kemall.iam.permission.application.support.PermissionScopeFactory;
 import com.kemall.iam.permission.domain.exception.PermissionAccessException;
@@ -38,7 +38,7 @@ public class RoleAssignmentAppService {
      * 租户成员角色分配（全量覆盖）。
      */
     @Transactional(rollbackFor = Exception.class)
-    public void assignTenantMemberRoles(LoginPrincipal principal, Long memberId,
+    public void assignTenantMemberRoles(LoginUser principal, Long memberId,
                                         MemberRoleAssignRequest request) {
         PermissionScope scope = PermissionScopeFactory.from(principal);
         if (WorkspaceType.TENANT != scope.workspaceType()) {
@@ -62,7 +62,7 @@ public class RoleAssignmentAppService {
      * 平台成员角色分配（全量覆盖）。
      */
     @Transactional(rollbackFor = Exception.class)
-    public void assignPlatformMemberRoles(LoginPrincipal principal, Long platformMemberId,
+    public void assignPlatformMemberRoles(LoginUser principal, Long platformMemberId,
                                           MemberRoleAssignRequest request) {
         PermissionScope scope = PermissionScopeFactory.from(principal);
         if (!scope.isPlatform()) {

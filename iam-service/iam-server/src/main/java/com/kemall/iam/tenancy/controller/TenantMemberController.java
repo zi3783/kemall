@@ -1,7 +1,7 @@
 package com.kemall.iam.tenancy.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
-import com.kemall.iam.api.dto.common.PageResult;
+import com.kemall.common.contract.result.Result;
+import com.kemall.common.contract.result.PageResult;
 import com.kemall.iam.api.dto.tenancy.AddTenantMemberRequest;
 import com.kemall.iam.api.dto.tenancy.TenantMemberInfo;
 import com.kemall.iam.api.dto.tenancy.UpdateMemberStatusRequest;
@@ -36,42 +36,42 @@ public class TenantMemberController {
     @Operation(summary = "成员分页查询")
     @GetMapping
     @PreAuthorize("hasAuthority('iam:member:list')")
-    public ApiResult<PageResult<TenantMemberInfo>> page(
+    public Result<PageResult<TenantMemberInfo>> page(
             @RequestParam(required = false) Long tenantId,
             @RequestParam(required = false) Long shopId,
             @RequestParam(required = false) Integer memberType,
             @RequestParam(required = false) Integer status,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResult.success(tenantMemberAppService.page(
+        return Result.success(tenantMemberAppService.page(
                 SecurityPrincipalHolder.current(), tenantId, shopId, memberType, status, page, size));
     }
 
     @Operation(summary = "成员加入")
     @PostMapping
     @PreAuthorize("hasAuthority('iam:member:add')")
-    public ApiResult<Long> add(@Valid @RequestBody AddTenantMemberRequest request) {
-        return ApiResult.success(
+    public Result<Long> add(@Valid @RequestBody AddTenantMemberRequest request) {
+        return Result.success(
                 tenantMemberAppService.add(SecurityPrincipalHolder.current(), request));
     }
 
     @Operation(summary = "成员禁用/启用")
     @PatchMapping("/{memberId}/status")
     @PreAuthorize("hasAuthority('iam:member:status')")
-    public ApiResult<Void> changeStatus(@PathVariable Long memberId,
+    public Result<Void> changeStatus(@PathVariable Long memberId,
                                         @RequestParam(required = false) Long tenantId,
                                         @Valid @RequestBody UpdateMemberStatusRequest request) {
         tenantMemberAppService.changeStatus(
                 SecurityPrincipalHolder.current(), memberId, tenantId, request.getStatus());
-        return ApiResult.success();
+        return Result.success();
     }
 
     @Operation(summary = "成员移除")
     @DeleteMapping("/{memberId}")
     @PreAuthorize("hasAuthority('iam:member:remove')")
-    public ApiResult<Void> remove(@PathVariable Long memberId,
+    public Result<Void> remove(@PathVariable Long memberId,
                                   @RequestParam(required = false) Long tenantId) {
         tenantMemberAppService.remove(SecurityPrincipalHolder.current(), memberId, tenantId);
-        return ApiResult.success();
+        return Result.success();
     }
 }

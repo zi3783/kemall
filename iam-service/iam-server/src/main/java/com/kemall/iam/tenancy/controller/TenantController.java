@@ -1,7 +1,7 @@
 package com.kemall.iam.tenancy.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
-import com.kemall.iam.api.dto.common.PageResult;
+import com.kemall.common.contract.result.Result;
+import com.kemall.common.contract.result.PageResult;
 import com.kemall.iam.api.dto.tenancy.CreateTenantRequest;
 import com.kemall.iam.api.dto.tenancy.TenantInfo;
 import com.kemall.iam.api.dto.tenancy.UpdateTenantStatusRequest;
@@ -35,36 +35,36 @@ public class TenantController {
     @Operation(summary = "租户分页查询")
     @GetMapping
     @PreAuthorize("hasAuthority('iam:tenant:list')")
-    public ApiResult<PageResult<TenantInfo>> page(
+    public Result<PageResult<TenantInfo>> page(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Integer status,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResult.success(tenantAppService.page(
+        return Result.success(tenantAppService.page(
                 SecurityPrincipalHolder.current(), keyword, status, page, size));
     }
 
     @Operation(summary = "租户详情")
     @GetMapping("/{tenantId}")
     @PreAuthorize("hasAuthority('iam:tenant:read')")
-    public ApiResult<TenantInfo> get(@PathVariable Long tenantId) {
-        return ApiResult.success(tenantAppService.get(SecurityPrincipalHolder.current(), tenantId));
+    public Result<TenantInfo> get(@PathVariable Long tenantId) {
+        return Result.success(tenantAppService.get(SecurityPrincipalHolder.current(), tenantId));
     }
 
     @Operation(summary = "创建租户")
     @PostMapping
     @PreAuthorize("hasAuthority('iam:tenant:create')")
-    public ApiResult<TenantInfo> create(@Valid @RequestBody CreateTenantRequest request) {
-        return ApiResult.success(tenantAppService.create(SecurityPrincipalHolder.current(), request));
+    public Result<TenantInfo> create(@Valid @RequestBody CreateTenantRequest request) {
+        return Result.success(tenantAppService.create(SecurityPrincipalHolder.current(), request));
     }
 
     @Operation(summary = "租户状态变更")
     @PatchMapping("/{tenantId}/status")
     @PreAuthorize("hasAuthority('iam:tenant:status')")
-    public ApiResult<Void> changeStatus(@PathVariable Long tenantId,
+    public Result<Void> changeStatus(@PathVariable Long tenantId,
                                         @Valid @RequestBody UpdateTenantStatusRequest request) {
         tenantAppService.changeStatus(
                 SecurityPrincipalHolder.current(), tenantId, request.getStatus());
-        return ApiResult.success();
+        return Result.success();
     }
 }

@@ -1,0 +1,3 @@
+com.kemall.common.web.config.CommonWebAutoConfiguration
+com.kemall.common.web.config.JacksonAutoConfiguration
+com.kemall.common.web.config.OpenApiAutoConfiguration

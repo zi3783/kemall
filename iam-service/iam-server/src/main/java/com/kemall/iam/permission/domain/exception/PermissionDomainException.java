@@ -1,14 +1,14 @@
 package com.kemall.iam.permission.domain.exception;
 
-import com.kemall.iam.shared.domain.DomainException;
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.BusinessException;
+import com.kemall.common.contract.error.ErrorCode;
 
 import java.util.Map;
 
 /**
  * 权限子域异常基类。
  */
-public abstract class PermissionDomainException extends DomainException {
+public abstract class PermissionDomainException extends BusinessException {
 
     private static final long serialVersionUID = 1L;
 

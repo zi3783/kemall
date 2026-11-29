@@ -4,7 +4,7 @@ import com.kemall.iam.api.dto.auth.LoginRequest;
 import com.kemall.iam.api.dto.auth.LoginResponse;
 import com.kemall.iam.api.dto.auth.LoginUserInfo;
 import com.kemall.iam.api.dto.auth.TokenInfo;
-import com.kemall.iam.api.enums.UserType;
+import com.kemall.common.contract.enums.UserType;
 import com.kemall.iam.auth.application.port.JwtTokenService;
 import com.kemall.iam.auth.application.port.SessionStore;
 import com.kemall.iam.auth.domain.exception.AccountNotLoginAllowedException;
@@ -57,7 +57,7 @@ public class AuthAppService {
     private final UserRepository userRepository;
     private final LoginIdentityRepository loginIdentityRepository;
 
-    @Value("${iam.jwt.refresh-expiration}")
+    @Value("${kemall.security.jwt.refresh-expiration}")
     private long refreshTokenExpiration;
 
     /**

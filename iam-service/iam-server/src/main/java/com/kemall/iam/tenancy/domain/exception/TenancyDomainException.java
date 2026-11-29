@@ -1,14 +1,14 @@
 package com.kemall.iam.tenancy.domain.exception;
 
-import com.kemall.iam.shared.domain.DomainException;
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.BusinessException;
+import com.kemall.common.contract.error.ErrorCode;
 
 import java.util.Map;
 
 /**
  * 租户子域异常基类。
  */
-public abstract class TenancyDomainException extends DomainException {
+public abstract class TenancyDomainException extends BusinessException {
 
     private static final long serialVersionUID = 1L;
 

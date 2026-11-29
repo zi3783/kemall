@@ -1,6 +1,6 @@
 package com.kemall.iam.tenancy.domain.exception;
 
-import com.kemall.iam.shared.domain.ErrorCode;
+import com.kemall.common.contract.error.ErrorCode;
 
 import java.util.Map;
 

@@ -1,6 +1,6 @@
 package com.kemall.iam.permission.controller;
 
-import com.kemall.iam.api.dto.common.ApiResult;
+import com.kemall.common.contract.result.Result;
 import com.kemall.iam.api.dto.permission.CurrentPermissionInfo;
 import com.kemall.iam.api.dto.permission.PermissionInfo;
 import com.kemall.iam.auth.application.support.SecurityPrincipalHolder;
@@ -30,20 +30,20 @@ public class PermissionController {
     @Operation(summary = "权限字典")
     @GetMapping
     @PreAuthorize("hasAuthority('iam:permission:list')")
-    public ApiResult<List<PermissionInfo>> listPermissions() {
-        return ApiResult.success(permissionAppService.listPermissions());
+    public Result<List<PermissionInfo>> listPermissions() {
+        return Result.success(permissionAppService.listPermissions());
     }
 
     @Operation(summary = "当前用户权限")
     @GetMapping("/me")
-    public ApiResult<CurrentPermissionInfo> currentPermissions() {
-        return ApiResult.success(permissionAppService.currentPermissions(SecurityPrincipalHolder.current()));
+    public Result<CurrentPermissionInfo> currentPermissions() {
+        return Result.success(permissionAppService.currentPermissions(SecurityPrincipalHolder.current()));
     }
 
     @Operation(summary = "刷新当前会话权限缓存")
     @PostMapping("/refresh")
-    public ApiResult<CurrentPermissionInfo> refreshPermissions() {
-        return ApiResult.success(
+    public Result<CurrentPermissionInfo> refreshPermissions() {
+        return Result.success(
                 permissionAppService.refreshCurrentPermissions(SecurityPrincipalHolder.current()));
     }
 }

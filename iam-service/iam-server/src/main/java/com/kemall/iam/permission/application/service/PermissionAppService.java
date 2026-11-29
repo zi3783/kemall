@@ -6,7 +6,7 @@ import com.kemall.iam.api.dto.permission.RoleDetailInfo;
 import com.kemall.iam.api.dto.permission.RoleInfo;
 import com.kemall.iam.api.dto.permission.RolePermissionPatchRequest;
 import com.kemall.iam.api.enums.RoleScopeType;
-import com.kemall.iam.auth.application.model.LoginPrincipal;
+import com.kemall.common.security.model.LoginUser;
 import com.kemall.iam.permission.application.port.PermissionCache;
 import com.kemall.iam.permission.application.support.PermissionScopeFactory;
 import com.kemall.iam.permission.domain.exception.PermissionNotFoundException;
@@ -51,7 +51,7 @@ public class PermissionAppService {
     /**
      * 当前工作空间可管理的角色列表（层级边界：租户空间能看到自己的租户+店铺角色）。
      */
-    public List<RoleInfo> listRoles(LoginPrincipal principal) {
+    public List<RoleInfo> listRoles(LoginUser principal) {
         PermissionScope scope = PermissionScopeFactory.from(principal);
         if (scope.isEmpty() || scope.workspaceType() == null) {
             return List.of();
@@ -65,7 +65,7 @@ public class PermissionAppService {
     /**
      * 角色详情 + 已关联权限。
      */
-    public RoleDetailInfo getRole(LoginPrincipal principal, Long roleId) {
+    public RoleDetailInfo getRole(LoginUser principal, Long roleId) {
         PermissionScope scope = PermissionScopeFactory.from(principal);
         Role role = roleAccessService.requireRole(roleId, scope);
         List<PermissionInfo> permissions = roleRepository.findPermissionsByRoleId(roleId)
@@ -82,7 +82,7 @@ public class PermissionAppService {
      * 角色-权限增量关联（PATCH 语义）。
      */
     @Transactional(rollbackFor = Exception.class)
-    public void patchRolePermissions(LoginPrincipal principal,
+    public void patchRolePermissions(LoginUser principal,
                                      Long roleId,
                                      RolePermissionPatchRequest request) {
         PermissionScope scope = PermissionScopeFactory.from(principal);
@@ -123,7 +123,7 @@ public class PermissionAppService {
     /**
      * 当前用户在当前工作空间的有效权限。
      */
-    public CurrentPermissionInfo currentPermissions(LoginPrincipal principal) {
+    public CurrentPermissionInfo currentPermissions(LoginUser principal) {
         PermissionScope scope = PermissionScopeFactory.from(principal);
         return toCurrentPermissionInfo(scope, permissionResolver.resolve(scope));
     }
@@ -131,7 +131,7 @@ public class PermissionAppService {
     /**
      * 刷新当前会话权限缓存并返回最新权限。
      */
-    public CurrentPermissionInfo refreshCurrentPermissions(LoginPrincipal principal) {
+    public CurrentPermissionInfo refreshCurrentPermissions(LoginUser principal) {
         PermissionScope scope = PermissionScopeFactory.from(principal);
         permissionCache.evict(cacheKey(principal.getSessionId(), scope));
         CurrentPermissions current = permissionResolver.resolve(scope);
