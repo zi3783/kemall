@@ -12,6 +12,7 @@
         <module>common</module>
         <module>gateway</module>
         <module>iam-service</module>
+        <module>product-service</module>
     </modules>
 
     <parent>

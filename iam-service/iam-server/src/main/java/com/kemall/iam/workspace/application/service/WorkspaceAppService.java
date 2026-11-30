@@ -1,5 +1,6 @@
 package com.kemall.iam.workspace.application.service;
 
+import com.kemall.common.security.model.UserContext;
 import com.kemall.iam.api.dto.auth.TokenInfo;
 import com.kemall.iam.api.dto.workspace.SwitchWorkspaceRequest;
 import com.kemall.iam.api.dto.workspace.SwitchWorkspaceResponse;
@@ -171,6 +172,12 @@ public class WorkspaceAppService {
     }
 
     private WorkspaceInfo toInfo(Workspace workspace) {
+        workspace = workspaceSelector.resolveCurrent(
+                UserContext.currentUserId(),
+                workspace.getTenantId(),
+                workspace.getShopId(),
+                workspace.getPlatformMemberId()
+        ).orElseThrow(WorkspaceSelectionInvalidException::new);
         return WorkspaceInfo.builder()
                 .workspaceType(workspace.getType())
                 .tenantId(workspace.getTenantId())
