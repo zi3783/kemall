@@ -1,0 +1,203 @@
+-- =============================================================================
+-- 商品服务测试数据（product_db）
+-- =============================================================================
+-- 前置：先执行 iam-service/sql/permission_test_data.sql
+--       （本脚本引用其中的租户 9101/9102、店铺 9201/9202/9204）
+--
+-- 覆盖接口（经网关前缀 /api/product）：
+--   /v1/platform/categories   平台分类 增删改查 + 树 + 排序 + 启停
+--   /v1/shop/categories       商家分类 增删改查 + 树 + 排序 + 启停
+--   /v1/platform/brands       平台品牌 增删改查 + 启停
+--   /v1/tenant/brands         租户品牌 增删改查 + 启停
+--   /v1/platform/attributes   平台属性 增删改查 + 启停
+--   /v1/shop/attributes       店铺属性 增删改查 + 启停（列表含平台属性，只读）
+--   /v1/shop/categories/{categoryId}/attributes  店铺分类属性模板
+--   /v1/shop/spus/{spuId}/attributes             SPU 属性值 + 批量保存
+--
+-- 账号与空间（密码统一 Test@123456，详见 IAM 测试数据）：
+--   platform_admin        平台空间      → 平台分类 / 平台品牌
+--   alpha_tenant_admin    租户 9101 空间 → 租户品牌
+--   alpha_shop_mgr        店铺 9101/9201 → 商家分类
+--   beta_tenant_admin     租户 9102 空间 → 租户品牌（数据隔离）
+--
+-- 测试矩阵（预期结果）：
+--   1. 平台分类树：GET /v1/platform/categories/tree
+--      → 根节点 8001(数码)/8004(服饰,禁用)/8005(食品)，8001 下含 8002(手机)/8003(笔记本)
+--   2. 商家分类树：alpha_shop_mgr 访问 shop 9201
+--      → 根节点 8101(店铺数码)/8103(店铺家居)，8101 下含 8102(店铺手机)
+--      → shop 9202 的 8111、租户 9102 的 8201 不可见
+--   3. 编码唯一性（30014）：在平台新建 code=digital → 冲突
+--      → 租户 9101 店铺 9201 新建 code=shop-digital → 冲突；店铺 9202 新建同 code → 成功
+--   4. 名称唯一性（30010）：平台 8001 下新建 name=手机 → 冲突（同级）
+--   5. 删除分类有子节点（30018）：删除 8001 → 冲突
+--   6. 删除分类被商品引用（30019）：删除 8002 / 8102 → 冲突（SPU-TEST-001 引用）
+--   7. 删除品牌被商品引用（30026）：删除 8401 / 8501 → 冲突
+--   8. 品牌使用范围：tenant 9101 可用平台品牌 8301 与自身品牌 8401，
+--      不可用租户 9102 品牌 8501（30027，由 SPU 关联时校验）
+--   9. 数据隔离：beta_tenant_admin 读租户品牌列表只返回 8501；读 8401 详情 → 30023
+--  10. 启停：8004(服饰) 初始禁用；8402(阿尔法家居) 初始禁用
+--  11. 属性定义：
+--      platform_admin 平台属性列表 7 条（8801-8807），8807 初始禁用
+--      平台新建 code=color → 30033（同作用域编码冲突）
+--      alpha_shop_mgr 店铺属性列表 = 平台 7 条 + 本店铺 2 条（8811/8812）
+--      店铺新建 code=warranty → 30033；店铺 9204 建同 code → 成功（作用域隔离）
+--  12. 选项校验：select 无选项 / 非 select 配选项 → 30034；选项值重复 → 30034
+--  13. 店铺分类属性模板（alpha_shop_mgr，categoryId=8102）：
+--      列表含 8801/8802/8803/8811；平台分类 8002 作为 categoryId → 30042
+--      绑定他店铺属性 8821 → 30038；重复绑定 → 30044
+--      移除必填 8801/8802 → 30046；排序未绑定属性 → 30043
+--  14. SPU 属性值（alpha_shop_mgr，spu 8601，绑定店铺分类 8102）：
+--      select 值不在选项 → 30055；number 传字符串 → 30054
+--      批量保存缺必填 8802(材质) → 30056；重复属性 → 30057
+--      填他店铺属性 8821 → 30038
+--  15. 属性删除保护：8801 已绑定分类且有商品值 → 30036
+--  16. 数据隔离：店铺 9204 访问 SPU 8601 → 30052；读 8811 详情 → 30032
+-- =============================================================================
+
+USE product_db;
+
+-- ============================ 0. 清理旧测试数据 ============================
+DELETE FROM product_spu_attribute_value WHERE id BETWEEN 9001 AND 9099;
+DELETE FROM product_category_attribute  WHERE id BETWEEN 8901 AND 8999;
+DELETE FROM product_attribute           WHERE id BETWEEN 8801 AND 8899;
+DELETE FROM product_spu_category WHERE id BETWEEN 8701 AND 8799;
+DELETE FROM product_spu          WHERE id BETWEEN 8601 AND 8699;
+DELETE FROM product_brand        WHERE id BETWEEN 8301 AND 8599;
+DELETE FROM product_category     WHERE id BETWEEN 8001 AND 8299;
+
+-- ============================ 1. 平台分类（category_type=1） ============================
+-- 8001 数码（根）
+--   ├ 8002 手机
+--   └ 8003 笔记本
+-- 8004 服饰（根，禁用）
+-- 8005 食品（根）
+INSERT INTO product_category
+(id, category_type, tenant_id, shop_id, parent_id, category_code, category_name,
+ level, path, icon, sort_no, status, description)
+VALUES
+(8001, 1, 0, 0, 0,    'digital', '数码',   1, '0/8001/',       NULL, 1, 1, '平台数码类目'),
+(8002, 1, 0, 0, 8001, 'phone',   '手机',   2, '0/8001/8002/',  NULL, 1, 1, '平台手机类目'),
+(8003, 1, 0, 0, 8001, 'laptop',  '笔记本', 2, '0/8001/8003/',  NULL, 2, 1, '平台笔记本类目'),
+(8004, 1, 0, 0, 0,    'apparel', '服饰',   1, '0/8004/',       NULL, 2, 0, '平台服饰类目（禁用）'),
+(8005, 1, 0, 0, 0,    'food',    '食品',   1, '0/8005/',       NULL, 3, 1, '平台食品类目');
+
+-- ============================ 2. 商家分类（category_type=2） ============================
+-- 租户 9101 / 店铺 9201
+-- 8101 店铺数码（根）
+--   └ 8102 店铺手机
+-- 8103 店铺家居（根）
+-- 租户 9101 / 店铺 9202（用于同租户跨店铺隔离）
+-- 8111 二店数码（与 9201 的 code 相同，验证唯一性包含 shop_id）
+-- 租户 9102 / 店铺 9204（用于跨租户隔离）
+-- 8201 贝塔数码（code 同样为 shop-digital）
+INSERT INTO product_category
+(id, category_type, tenant_id, shop_id, parent_id, category_code, category_name,
+ level, path, icon, sort_no, status, description)
+VALUES
+(8101, 2, 9101, 9201, 0,    'shop-digital', '店铺数码', 1, '0/8101/',       NULL, 1, 1, '阿尔法旗舰店数码'),
+(8102, 2, 9101, 9201, 8101, 'shop-phone',   '店铺手机', 2, '0/8101/8102/',  NULL, 1, 1, '阿尔法旗舰店手机'),
+(8103, 2, 9101, 9201, 0,    'shop-home',    '店铺家居', 1, '0/8103/',       NULL, 2, 1, '阿尔法旗舰店家居家纺'),
+(8111, 2, 9101, 9202, 0,    'shop-digital', '二店数码', 1, '0/8111/',       NULL, 1, 1, '阿尔法二店数码'),
+(8201, 2, 9102, 9204, 0,    'shop-digital', '贝塔数码', 1, '0/8201/',       NULL, 1, 1, '贝塔店数码');
+
+-- ============================ 3. 品牌 ============================
+-- 平台品牌（brand_scope=1，tenant_id=0，shop_id=0）
+-- 租户品牌（brand_scope=2，tenant_id>0，shop_id=0）
+-- 8401 的 brand_code=apple 与平台品牌相同，验证唯一性包含 brand_scope
+INSERT INTO product_brand
+(id, brand_scope, tenant_id, shop_id, brand_code, brand_name,
+ brand_logo, brand_description, status)
+VALUES
+(8301, 1, 0,    0, 'apple',     'Apple',     'https://cdn.test/brand/apple.png',   '平台苹果品牌',   1),
+(8302, 1, 0,    0, 'samsung',   '三星',       'https://cdn.test/brand/samsung.png', '平台三星品牌',   1),
+(8303, 1, 0,    0, 'legacy',    '停用品牌',    NULL,                                 '平台停用品牌',   0),
+(8401, 2, 9101, 0, 'apple',     '阿尔法苹果',  'https://cdn.test/brand/alpha.png',   '租户 9101 自有品牌', 1),
+(8402, 2, 9101, 0, 'alphahome', '阿尔法家居',  NULL,                                 '租户 9101 家居品牌（禁用）', 0),
+(8501, 2, 9102, 0, 'betabrand', '贝塔品牌',    NULL,                                 '租户 9102 自有品牌', 1);
+
+-- ============================ 4. SPU（用于校验品牌/分类删除保护） ============================
+-- 仅最小字段，模拟"已被商品引用"场景；金额/规格等由后续里程碑补充
+INSERT INTO product_spu
+(id, tenant_id, shop_id, spu_code, spu_name, subtitle, brand_id, main_image,
+ description, product_status, version, published_at, deleted)
+VALUES
+(8601, 9101, 9201, 'SPU-TEST-001', '阿尔法测试手机', '用于品牌/分类删除校验', 8401,
+ NULL, '测试商品', 1, 0, '2026-11-01 10:00:00', 0),
+(8602, 9102, 9204, 'SPU-TEST-001', '贝塔测试手机',   '用于品牌/分类删除校验', 8501,
+ NULL, '测试商品', 0, 0, NULL, 0);
+
+-- ============================ 5. SPU-分类关联 ============================
+-- 8601 同时绑定：平台分类 8002（手机） + 店铺分类 8102（店铺手机）
+INSERT INTO product_spu_category
+(id, spu_id, category_id, category_type, tenant_id, shop_id, sort_no)
+VALUES
+(8701, 8601, 8002, 1, 9101, 9201, 1),
+(8702, 8601, 8102, 2, 9101, 9201, 1);
+
+-- ============================ 6. 平台属性（attribute_scope=1） ============================
+-- 平台属性全局共享，tenant_id=0，shop_id=0
+INSERT INTO product_attribute
+(id, attribute_scope, tenant_id, shop_id, attribute_code, attribute_name,
+ input_type, options_json, required, searchable, filterable, status)
+VALUES
+(8801, 1, 0, 0, 'color',       '颜色',   3,
+ '[{"value":"black","label":"黑色"},{"value":"white","label":"白色"}]', 1, 1, 1, 1),
+(8802, 1, 0, 0, 'material',    '材质',   3,
+ '[{"value":"cotton","label":"棉"},{"value":"polyester","label":"涤纶"}]', 1, 0, 0, 1),
+(8803, 1, 0, 0, 'weight',      '重量(g)', 2, NULL, 0, 0, 1, 1),
+(8804, 1, 0, 0, 'tags',        '标签',   4,
+ '[{"value":"new","label":"新品"},{"value":"hot","label":"热卖"}]', 0, 0, 1, 1),
+(8805, 1, 0, 0, 'is_original', '是否原创', 5, NULL, 0, 0, 0, 1),
+(8806, 1, 0, 0, 'description', '商品描述', 1, NULL, 0, 1, 0, 1),
+(8807, 1, 0, 0, 'legacy_attr', '停用属性', 1, NULL, 0, 0, 0, 0);
+
+-- ============================ 7. 店铺属性（attribute_scope=2） ============================
+-- 8811/8812 属于租户 9101 / 店铺 9201
+-- 8821 属于租户 9102 / 店铺 9204，code 与 8811 相同，验证唯一性包含 shop_id
+INSERT INTO product_attribute
+(id, attribute_scope, tenant_id, shop_id, attribute_code, attribute_name,
+ input_type, options_json, required, searchable, filterable, status)
+VALUES
+(8811, 2, 9101, 9201, 'warranty',  '店铺保修', 3,
+ '[{"value":"1y","label":"一年保修"},{"value":"2y","label":"两年保修"}]', 0, 0, 0, 1),
+(8812, 2, 9101, 9201, 'gift',      '店铺赠品', 4,
+ '[{"value":"case","label":"手机壳"},{"value":"film","label":"贴膜"}]', 0, 0, 0, 1),
+(8821, 2, 9102, 9204, 'warranty',  '贝塔保修', 3,
+ '[{"value":"6m","label":"半年保修"}]', 0, 0, 0, 1);
+
+-- ============================ 8. 店铺分类属性模板 ============================
+-- 挂在店铺分类 8102（阿尔法旗舰店手机）上，混合平台属性与店铺属性
+INSERT INTO product_category_attribute (id, category_id, attribute_id, sort_no) VALUES
+(8901, 8102, 8801, 1),  -- 颜色（平台，必填）
+(8902, 8102, 8802, 2),  -- 材质（平台，必填）
+(8903, 8102, 8803, 3),  -- 重量（平台）
+(8904, 8102, 8811, 4);  -- 店铺保修（本店铺属性）
+
+-- ============================ 9. SPU 属性值 ============================
+-- SPU 8601 绑定店铺分类 8102，必填属性 = 8801(颜色) + 8802(材质)
+-- 故意不填 8802，用于批量保存"缺少必填属性值"（30056）校验
+INSERT INTO product_spu_attribute_value (id, tenant_id, shop_id, spu_id, attribute_id, value_json) VALUES
+(9001, 9101, 9201, 8601, 8801, '"black"'),
+(9002, 9101, 9201, 8601, 8803, '200'),
+(9003, 9101, 9201, 8601, 8811, '"1y"');
+
+
+-- ============================ 10. 数据自检 ============================
+SELECT 'platform_category' AS tbl, COUNT(*) AS cnt FROM product_category WHERE id BETWEEN 8001 AND 8099
+UNION ALL SELECT 'shop_category',    COUNT(*) FROM product_category WHERE id BETWEEN 8101 AND 8299
+UNION ALL SELECT 'brand',            COUNT(*) FROM product_brand    WHERE id BETWEEN 8301 AND 8599
+UNION ALL SELECT 'spu',              COUNT(*) FROM product_spu      WHERE id BETWEEN 8601 AND 8699
+UNION ALL SELECT 'spu_category',     COUNT(*) FROM product_spu_category WHERE id BETWEEN 8701 AND 8799
+UNION ALL SELECT 'attribute',        COUNT(*) FROM product_attribute WHERE id BETWEEN 8801 AND 8899
+UNION ALL SELECT 'category_attribute', COUNT(*) FROM product_category_attribute WHERE id BETWEEN 8901 AND 8999
+UNION ALL SELECT 'spu_attribute_value', COUNT(*) FROM product_spu_attribute_value WHERE id BETWEEN 9001 AND 9099;
+
+-- 预期树形（平台，含禁用）：
+--   8001 数码
+--     8002 手机 / 8003 笔记本
+--   8004 服饰（status=0）
+--   8005 食品
+SELECT id, parent_id, category_code, category_name, level, path, status
+FROM product_category
+WHERE category_type = 1 AND id BETWEEN 8001 AND 8099
+ORDER BY sort_no, id;

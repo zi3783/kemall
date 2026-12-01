@@ -14,6 +14,16 @@
 --   PUT    /api/iam/v1/tenant-members/{memberId}/roles
 --   PUT    /api/iam/v1/platform-members/{platformMemberId}/roles
 --
+-- 商品服务（product-service，经网关前缀 /api/product）：
+--   /v1/platform/categories      平台分类 增删改查 + 树 + 排序 + 启停
+--   /v1/shop/categories          商家分类 增删改查 + 树 + 排序 + 启停
+--   /v1/platform/brands          平台品牌 增删改查 + 启停
+--   /v1/tenant/brands            租户品牌 增删改查 + 启停
+--   /v1/platform/attributes      平台属性 增删改查 + 启停
+--   /v1/shop/attributes          店铺属性 增删改查 + 启停（列表含平台属性，只读）
+--   /v1/shop/categories/{categoryId}/attributes  店铺分类属性模板
+--   /v1/shop/spus/{spuId}/attributes             SPU 属性值 + 批量保存
+--
 -- 统一密码：Test@123456
 -- 统一 BCrypt：$2a$10$ep3Wl2n0osDyac9JhKx.AOhFQPUzugh9MPM9Y8gdJw22UGiDgVbHu
 --
@@ -50,6 +60,26 @@
 --                          └ switch TENANT 9101 → 40310（跨租户）
 --  10. gamma_tenant_admin  └ switch TENANT 9103 → 40312（租户冻结）
 --  11. alpha_shop_mgr_a3   └ switch SHOP 9101/9203 → 40313（店铺停用）
+--  12. 商品服务权限（product，经网关 /api/product）：
+--      platform_admin         ├ 平台分类/平台品牌 全部
+--                             └ 商家分类/租户品牌 → 403（无对应权限）
+--      platform_viewer        └ 平台分类/品牌只读，写操作 → 403
+--      alpha_tenant_admin     ├ 商家分类 + 租户品牌 全部
+--                             └ 平台分类/品牌 → 403
+--      alpha_tenant_operator  └ 商家分类/租户品牌 只读
+--      alpha_shop_mgr         ├ 商家分类只读
+--                             └ 租户品牌 → 40320（必须租户空间）
+--      alpha_shop_reader      └ 商家分类列表可读，详情 → 403
+--      beta_tenant_admin      └ 商家分类 + 租户品牌 全部（数据仅限租户 9102）
+--      beta_shop_mgr          └ 商家分类只读
+--  13. 属性模块权限（product）：
+--      platform_admin         └ 平台属性全部；店铺属性/分类属性/SPU 属性值 → 403
+--      platform_viewer        └ 平台属性只读
+--      alpha_tenant_admin     └ 店铺空间下：店铺属性 + 分类属性 + SPU 属性值 全部
+--      alpha_shop_mgr         └ 同 alpha_tenant_admin（店铺 9101/9201）
+--      alpha_shop_reader      └ 店铺属性列表 / 分类属性查询 / SPU 属性值查询
+--      beta_tenant_admin      └ 店铺属性 + 分类属性 + SPU 属性值 全部（租户 9102）
+--      beta_shop_mgr          └ 店铺属性 + 分类属性 + SPU 属性值 全部（店铺 9102/9204）
 -- =============================================================================
 
 USE iam_db;
@@ -79,7 +109,7 @@ DELETE FROM customer WHERE id BETWEEN 9351 AND 9399;
 
 DELETE FROM platform_member_role WHERE id BETWEEN 9951 AND 9999;
 DELETE FROM member_role WHERE id BETWEEN 9901 AND 9999;
-DELETE FROM role_permission WHERE id BETWEEN 9801 AND 9999;
+DELETE FROM role_permission WHERE id BETWEEN 9801 AND 19999;
 DELETE FROM platform_member WHERE id BETWEEN 9701 AND 9799;
 DELETE FROM sys_permission WHERE id BETWEEN 9601 AND 9699;
 DELETE FROM sys_role WHERE id BETWEEN 9501 AND 9599;
@@ -135,7 +165,7 @@ INSERT INTO tenant_member (id, tenant_id, shop_id, user_id, member_type, status)
 (9409, 9101, 0,    9313, 2, 1);  -- customer_dual：兼具租户成员身份
 
 -- ============================ 4. 平台成员 ============================
--- 消费者身份（依赖 customer_table.sql 先执行）
+-- 消费者身份
 INSERT INTO customer (id, user_id, status) VALUES
 (9351, 9312, 1),  -- customer_only：纯消费者，登录后 workspaceRequired=false
 (9352, 9313, 1);  -- customer_dual：消费者 + 租户成员，workspaceRequired=true
@@ -187,7 +217,62 @@ INSERT INTO sys_permission (id, perm_code, perm_name, perm_type) VALUES
 (9619, 'iam:platform:member:list',   '平台成员列表',   1),
 (9620, 'iam:platform:member:read',   '平台成员详情',   1),
 (9621, 'iam:platform:member:create', '创建平台成员',   1),
-(9622, 'iam:platform:member:status', '平台成员禁用启用', 1);
+(9622, 'iam:platform:member:status', '平台成员禁用启用', 1),
+-- 商品-平台分类管理（product）
+(9630, 'product:platform:category:list',   '平台分类列表',   1),
+(9631, 'product:platform:category:read',   '平台分类详情',   1),
+(9632, 'product:platform:category:create', '新增平台分类',   1),
+(9633, 'product:platform:category:update', '修改平台分类',   1),
+(9634, 'product:platform:category:delete', '删除平台分类',   1),
+(9635, 'product:platform:category:status', '平台分类启停',   1),
+(9636, 'product:platform:category:sort',   '平台分类排序',   1),
+-- 商品-商家分类管理（product）
+(9637, 'product:shop:category:list',   '商家分类列表',   1),
+(9638, 'product:shop:category:read',   '商家分类详情',   1),
+(9639, 'product:shop:category:create', '新增商家分类',   1),
+(9640, 'product:shop:category:update', '修改商家分类',   1),
+(9641, 'product:shop:category:delete', '删除商家分类',   1),
+(9642, 'product:shop:category:status', '商家分类启停',   1),
+(9643, 'product:shop:category:sort',   '商家分类排序',   1),
+-- 商品-平台品牌管理（product）
+(9644, 'product:platform:brand:list',   '平台品牌列表',   1),
+(9645, 'product:platform:brand:read',   '平台品牌详情',   1),
+(9646, 'product:platform:brand:create', '新增平台品牌',   1),
+(9647, 'product:platform:brand:update', '修改平台品牌',   1),
+(9648, 'product:platform:brand:delete', '删除平台品牌',   1),
+(9649, 'product:platform:brand:status', '平台品牌启停',   1),
+-- 商品-租户品牌管理（product）
+(9650, 'product:tenant:brand:list',   '租户品牌列表',   1),
+(9651, 'product:tenant:brand:read',   '租户品牌详情',   1),
+(9652, 'product:tenant:brand:create', '新增租户品牌',   1),
+(9653, 'product:tenant:brand:update', '修改租户品牌',   1),
+(9654, 'product:tenant:brand:delete', '删除租户品牌',   1),
+(9655, 'product:tenant:brand:status', '租户品牌启停',   1),
+-- 商品-平台属性定义（product）
+(9656, 'product:platform:attribute:list',   '平台属性列表',   1),
+(9657, 'product:platform:attribute:read',   '平台属性详情',   1),
+(9658, 'product:platform:attribute:create', '新增平台属性',   1),
+(9659, 'product:platform:attribute:update', '修改平台属性',   1),
+(9660, 'product:platform:attribute:delete', '删除平台属性',   1),
+(9661, 'product:platform:attribute:status', '平台属性启停',   1),
+-- 商品-店铺属性定义（product）
+(9662, 'product:shop:attribute:list',   '店铺属性列表',   1),
+(9663, 'product:shop:attribute:read',   '店铺属性详情',   1),
+(9664, 'product:shop:attribute:create', '新增店铺属性',   1),
+(9665, 'product:shop:attribute:update', '修改店铺属性',   1),
+(9666, 'product:shop:attribute:delete', '删除店铺属性',   1),
+(9667, 'product:shop:attribute:status', '店铺属性启停',   1),
+-- 商品-店铺分类属性模板（product）
+(9668, 'product:shop:category-attribute:list',   '店铺分类属性查询', 1),
+(9669, 'product:shop:category-attribute:create', '店铺分类关联属性', 1),
+(9670, 'product:shop:category-attribute:delete', '店铺分类移除属性', 1),
+(9671, 'product:shop:category-attribute:sort',   '店铺分类属性排序', 1),
+-- 商品-SPU 属性值（product）
+(9672, 'product:shop:spu:attribute:list',   'SPU 属性值查询', 1),
+(9673, 'product:shop:spu:attribute:create', 'SPU 属性值新增', 1),
+(9674, 'product:shop:spu:attribute:update', 'SPU 属性值修改', 1),
+(9675, 'product:shop:spu:attribute:delete', 'SPU 属性值删除', 1),
+(9676, 'product:shop:spu:attribute:batch',  'SPU 属性值批量保存', 1);
 
 -- ============================ 7. 角色-权限 ============================
 INSERT INTO role_permission (id, role_id, permission_id) VALUES
@@ -289,7 +374,103 @@ INSERT INTO role_permission (id, role_id, permission_id) VALUES
 (9877, 9501, 9621),
 (9878, 9501, 9622),
 (9879, 9502, 9619),
-(9880, 9502, 9620);
+(9880, 9502, 9620),
+-- ===== 商品服务权限 =====
+-- 平台超管：平台分类 + 平台品牌全部
+(9890, 9501, 9630),
+(9891, 9501, 9631),
+(9892, 9501, 9632),
+(9893, 9501, 9633),
+(9894, 9501, 9634),
+(9895, 9501, 9635),
+(9896, 9501, 9636),
+(9897, 9501, 9644),
+(9898, 9501, 9645),
+(9899, 9501, 9646),
+(9900, 9501, 9647),
+(9901, 9501, 9648),
+(9902, 9501, 9649),
+-- 平台只读：平台分类/品牌只读
+(9903, 9502, 9630),
+(9904, 9502, 9631),
+(9905, 9502, 9644),
+(9906, 9502, 9645),
+-- 阿尔法租户管理员：商家分类 + 租户品牌全部
+(9907, 9511, 9637),
+(9908, 9511, 9638),
+(9909, 9511, 9639),
+(9910, 9511, 9640),
+(9911, 9511, 9641),
+(9912, 9511, 9642),
+(9913, 9511, 9643),
+(9914, 9511, 9650),
+(9915, 9511, 9651),
+(9916, 9511, 9652),
+(9917, 9511, 9653),
+(9918, 9511, 9654),
+(9919, 9511, 9655),
+-- 阿尔法租户运营：商家分类/租户品牌只读
+(9920, 9512, 9637),
+(9921, 9512, 9638),
+(9922, 9512, 9650),
+(9923, 9512, 9651),
+-- 阿尔法店铺管理员：商家分类只读
+(9924, 9521, 9637),
+(9925, 9521, 9638),
+-- 阿尔法店铺只读：商家分类列表
+(9926, 9522, 9637),
+-- 贝塔租户管理员：商家分类 + 租户品牌全部
+(9927, 9531, 9637),
+(9928, 9531, 9638),
+(9929, 9531, 9639),
+(9930, 9531, 9640),
+(9931, 9531, 9641),
+(9932, 9531, 9642),
+(9933, 9531, 9643),
+(9934, 9531, 9650),
+(9935, 9531, 9651),
+(9936, 9531, 9652),
+(9937, 9531, 9653),
+(9938, 9531, 9654),
+(9939, 9531, 9655),
+-- 贝塔店铺管理员：商家分类只读
+(9940, 9541, 9637),
+(9941, 9541, 9638),
+-- ===== 属性模块权限 =====
+-- 平台超管：平台属性全部
+(9942, 9501, 9656),
+(9943, 9501, 9657),
+(9944, 9501, 9658),
+(9945, 9501, 9659),
+(9946, 9501, 9660),
+(9947, 9501, 9661),
+-- 平台只读：平台属性只读
+(9948, 9502, 9656),
+(9949, 9502, 9657),
+-- 阿尔法租户管理员：店铺属性 + 分类属性 + SPU 属性值 全部
+(9950, 9511, 9662), (9951, 9511, 9663), (9952, 9511, 9664), (9953, 9511, 9665),
+(9954, 9511, 9666), (9955, 9511, 9667), (9956, 9511, 9668), (9957, 9511, 9669),
+(9958, 9511, 9670), (9959, 9511, 9671), (9960, 9511, 9672), (9961, 9511, 9673),
+(9962, 9511, 9674), (9963, 9511, 9675), (9964, 9511, 9676),
+-- 阿尔法店铺管理员：店铺属性 + 分类属性 + SPU 属性值 全部
+(9965, 9521, 9662), (9966, 9521, 9663), (9967, 9521, 9664), (9968, 9521, 9665),
+(9969, 9521, 9666), (9970, 9521, 9667), (9971, 9521, 9668), (9972, 9521, 9669),
+(9973, 9521, 9670), (9974, 9521, 9671), (9975, 9521, 9672), (9976, 9521, 9673),
+(9977, 9521, 9674), (9978, 9521, 9675), (9979, 9521, 9676),
+-- 阿尔法店铺只读：列表/查询类
+(9980, 9522, 9662),
+(9981, 9522, 9668),
+(9982, 9522, 9672),
+-- 贝塔租户管理员：店铺属性 + 分类属性 + SPU 属性值 全部
+(9983, 9531, 9662), (9984, 9531, 9663), (9985, 9531, 9664), (9986, 9531, 9665),
+(9987, 9531, 9666), (9988, 9531, 9667), (9989, 9531, 9668), (9990, 9531, 9669),
+(9991, 9531, 9670), (9992, 9531, 9671), (9993, 9531, 9672), (9994, 9531, 9673),
+(9995, 9531, 9674), (9996, 9531, 9675), (9997, 9531, 9676),
+-- 贝塔店铺管理员：店铺属性 + 分类属性 + SPU 属性值 全部
+(9998, 9541, 9662), (9999, 9541, 9663), (10000, 9541, 9664), (10001, 9541, 9665),
+(10002, 9541, 9666), (10003, 9541, 9667), (10004, 9541, 9668), (10005, 9541, 9669),
+(10006, 9541, 9670), (10007, 9541, 9671), (10008, 9541, 9672), (10009, 9541, 9673),
+(10010, 9541, 9674), (10011, 9541, 9675), (10012, 9541, 9676);
 
 -- ============================ 8. 成员-角色 ============================
 INSERT INTO member_role (id, tenant_id, member_id, role_id) VALUES

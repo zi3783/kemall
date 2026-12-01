@@ -4,7 +4,6 @@ import com.kemall.common.security.model.LoginUser;
 import com.kemall.common.security.model.UserContext;
 import com.kemall.product.category.domain.exception.CategoryBusinessException;
 import com.kemall.product.category.domain.exception.CategoryErrorCode;
-import com.kemall.product.common.security.PrincipalHolder;
 
 /**
  * 按当前工作空间解析分类作用域。
