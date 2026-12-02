@@ -52,6 +52,8 @@ public enum AttributeErrorCode implements ErrorCode {
     SPU_ATTRIBUTE_VALUE_REQUIRED_DELETE_FORBIDDEN(30058, "必填属性值不允许删除", 409),
 
     SPU_ATTRIBUTE_VALUE_SCOPE_REQUIRED(30059, "必须在店铺空间维护商品属性值", 403),
+
+    SPU_ATTRIBUTE_LOCKED_ON_SHELF(30060, "上架中商品不允许修改必填属性", 409),
     ;
 
     private final Integer code;

@@ -471,3 +471,35 @@ public class IamAuthorityLoader implements AuthorityLoader {
 | `AuthorityLoader` 注入报多个 Bean | 应用中存在多个实现且无 `@Primary` | 给目标实现加 `@Primary` |
 | 401 响应不是 `Result` JSON | 请求被其他安全链或容器错误页处理 | 确认默认链生效；检查是否有其他 `SecurityFilterChain` / `ErrorController` 覆盖 |
 | 权限每次请求都查 Redis | 预期每请求最多 2 次 GET；若同一请求内多次查询，说明未走 `LazyAuthoritySet` | 检查是否自行构造了 `KemallAuthentication` 或直接调用 `AuthorityLoader` |
+
+## 工作空间作用域：WorkspaceContexts / ShopScope
+
+位置：`com.kemall.common.security.model.WorkspaceContexts`、`com.kemall.common.security.model.ShopScope`。
+
+多租户 SaaS 下，大量接口都要求「必须处于某店铺空间」。此前各业务子域各自复制一段 `tenantId/shopId` 判空逻辑，容易漂移；现在统一由本类解析。
+
+| 方法 | 返回 | 说明 |
+| --- | --- | --- |
+| `currentShop()` | `Optional<ShopScope>` | 仅当 `tenantId>0 && shopId>0` 时有值；未登录或非店铺空间返回 empty |
+| `requireShop()` | `ShopScope` | 缺失时抛公共 `SHOP_REQUIRED`(40002) |
+| `currentTenant()` | `Optional<Long>` | 租户 ID（>0 才返回），适用于租户级管理接口 |
+| `isPlatformWorkspace()` | `boolean` | 无租户且无店铺，视为平台空间 |
+
+`ShopScope` 是 `record ShopScope(long tenantId, long shopId)`，可直接作为 Service 方法参数传递，避免在业务代码里散落两个 long。
+
+推荐用法（保留业务错误码）：
+
+```java
+public static ShopScope requireShop() {
+    return WorkspaceContexts.currentShop()
+            .map(scope -> new ShopScope(scope.tenantId(), scope.shopId()))
+            .orElseThrow(() -> new SpuBusinessException(SpuErrorCode.SPU_SCOPE_REQUIRED));
+}
+```
+
+注意：
+
+- 本类**不做权限判断**，店铺归属/越权仍需在 SQL 层带 `tenant_id + shop_id` 条件兜底。
+- 平台管理接口不要用 `requireShop()`，应使用 `isPlatformWorkspace()` 或 `currentTenant()`。
+- 异步线程中 `UserContext` 为空，`currentShop()` 会返回 empty；需要显式传递 `ShopScope`。
+

@@ -50,6 +50,8 @@ public class SpuAttributeValueAppService {
 
     private final AttributeValueValidator valueValidator;
 
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
     public List<SpuAttributeValueInfo> list(AttributeScopeFactory.ShopScope scope, Long spuId) {
         validateSpu(scope, spuId);
         List<SpuAttributeValue> values = spuAttributeValueRepository
@@ -76,6 +78,7 @@ public class SpuAttributeValueAppService {
                                         SpuAttributeValueItem item) {
         validateSpu(scope, spuId);
         Attribute attribute = requireUsableEnabledAttribute(scope, item.getAttributeId());
+        assertCoreAttributeMutable(scope, spuId, attribute);
         String valueJson = valueValidator.validateAndSerialize(attribute, item.getValue());
         if (spuAttributeValueRepository.findBySpuIdAndAttributeId(
                 scope.tenantId(), scope.shopId(), spuId, attribute.getId()).isPresent()) {
@@ -101,6 +104,7 @@ public class SpuAttributeValueAppService {
                                         Long attributeId, Object value) {
         validateSpu(scope, spuId);
         Attribute attribute = requireUsableEnabledAttribute(scope, attributeId);
+        assertCoreAttributeMutable(scope, spuId, attribute);
         SpuAttributeValue existing = spuAttributeValueRepository
                 .findBySpuIdAndAttributeId(scope.tenantId(), scope.shopId(), spuId, attributeId)
                 .orElseThrow(() -> new AttributeBusinessException(
@@ -176,6 +180,21 @@ public class SpuAttributeValueAppService {
                 .findBySpuId(scope.tenantId(), scope.shopId(), spuId);
         Map<Long, SpuAttributeValue> existingByAttribute = existing.stream()
                 .collect(Collectors.toMap(SpuAttributeValue::getAttributeId, Function.identity()));
+
+        // 上架后限制：必填（核心）属性的取值必须保持不变，仅允许调整非必填属性
+        if (isOnShelf(scope, spuId)) {
+            for (Attribute attribute : attributes.values()) {
+                if (!isRequired(attribute)) {
+                    continue;
+                }
+                SpuAttributeValue current = existingByAttribute.get(attribute.getId());
+                if (current == null || !jsonEquals(current.getValueJson(), valuesJson.get(attribute.getId()))) {
+                    throw new AttributeBusinessException(AttributeErrorCode.SPU_ATTRIBUTE_LOCKED_ON_SHELF,
+                            Map.of("spuId", spuId, "attributeId", attribute.getId(),
+                                    "attributeCode", attribute.getAttributeCode()));
+                }
+            }
+        }
 
         List<Long> toDelete = existing.stream()
                 .filter(value -> !attributeIds.contains(value.getAttributeId()))
@@ -261,6 +280,36 @@ public class SpuAttributeValueAppService {
                     Map.of("attributeId", attributeId));
         }
         return attribute;
+    }
+
+    /** 上架后限制：必填（核心）属性不允许新增或修改取值。 */
+    private void assertCoreAttributeMutable(AttributeScopeFactory.ShopScope scope, Long spuId, Attribute attribute) {
+        if (isRequired(attribute) && isOnShelf(scope, spuId)) {
+            throw new AttributeBusinessException(AttributeErrorCode.SPU_ATTRIBUTE_LOCKED_ON_SHELF,
+                    Map.of("spuId", spuId, "attributeId", attribute.getId(),
+                            "attributeCode", attribute.getAttributeCode()));
+        }
+    }
+
+    private boolean isOnShelf(AttributeScopeFactory.ShopScope scope, Long spuId) {
+        Integer status = spuAttributeReferenceMapper.selectSpuStatus(scope.tenantId(), scope.shopId(), spuId);
+        return status != null && status == 1;
+    }
+
+    private boolean isRequired(Attribute attribute) {
+        return attribute.getRequired() != null && attribute.getRequired() == 1;
+    }
+
+    /** JSON 语义比较（忽略空白与键序），避免 MySQL JSON 规范化导致误判。 */
+    private boolean jsonEquals(String left, String right) {
+        if (left == null || right == null) {
+            return false;
+        }
+        try {
+            return objectMapper.readTree(left).equals(objectMapper.readTree(right));
+        } catch (Exception e) {
+            return left.trim().equals(right.trim());
+        }
     }
 
     private SpuAttributeValueInfo toInfo(Attribute attribute, SpuAttributeValue value) {

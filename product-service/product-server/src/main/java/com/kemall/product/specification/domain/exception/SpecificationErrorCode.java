@@ -21,6 +21,8 @@ public enum SpecificationErrorCode implements ErrorCode {
 
     SPEC_IN_USE_BY_SKU(30067, "规格已被 SKU 使用，无法删除", 409),
 
+    SPEC_LOCKED_ON_SHELF(30068, "上架中商品不允许增删规格维度", 409),
+
     SPEC_VALUE_REQUEST_INVALID(30071, "规格值操作参数不合法", 400),
 
     SPEC_VALUE_NOT_FOUND(30072, "规格值不存在", 404),

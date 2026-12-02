@@ -198,3 +198,51 @@ kemall:
 | `createdAt/updatedAt` 为空 | 实体未继承 `BasePO`，或字段缺少 `FieldFill` 注解 | 继承 `BasePO` 或按同样注解声明字段 |
 | 更新时 `createdAt` 被覆盖 | 手工赋值或使用了自定义填充器 | 保持 `createdAt` 仅在 insert 填充 |
 | 自定义实体后 `equals` 忽略 id | Lombok 未开启 `callSuper` | 子类加 `@EqualsAndHashCode(callSuper = true)` |
+
+## 乐观锁（OptimisticLockerInnerInterceptor）
+
+`MybatisPlusInterceptor` 现在按以下顺序注册：
+
+```
+TenantLineInnerInterceptor（可选） → OptimisticLockerInnerInterceptor → PaginationInnerInterceptor
+```
+
+### 用法 A：标准 `@Version`（推荐用于单实体 updateById）
+
+```java
+@Data
+@TableName("demo_order")
+public class DemoOrderPO extends BasePO {
+    @Version
+    private Integer version;
+}
+```
+
+调用 `mapper.updateById(po)` 时，拦截器自动改写为：
+
+```sql
+UPDATE demo_order SET ..., version = version + 1 WHERE id = ? AND version = ?
+```
+
+返回 0 行即代表版本冲突，业务层应抛出 409 类错误码。
+
+### 用法 B：手写条件更新（需要把字段更新为 NULL 时）
+
+`updateById` 默认 `NOT_NULL` 策略，**无法把字段更新为 NULL**。商品 SPU 需要允许清空副标题/描述，因此 `SpuRepositoryImpl#updateBasic` 使用手写 Wrapper：
+
+```java
+spuMapper.update(null, Wrappers.<ProductSpuPO>lambdaUpdate()
+        .eq(ProductSpuPO::getId, spu.getId())
+        .eq(ProductSpuPO::getVersion, expectedVersion)
+        .set(ProductSpuPO::getSubtitle, spu.getSubtitle())   // 允许写入 null
+        .set(ProductSpuPO::getVersion, expectedVersion + 1));
+```
+
+此时**不要在实体上再加 `@Version`**，否则拦截器会重复追加版本条件，导致语义混乱。
+
+### 注意事项
+
+- 拦截器对 `@Version` 字段生效，未标注的实体完全不受影响，存量代码零改动。
+- 版本列建议 `INT UNSIGNED NOT NULL DEFAULT 0`（与 `product_spu.version` 一致）。
+- 批量更新、状态变更等非乐观锁场景，可用 `setSql("version = version + 1")` 仅做版本递增。
+

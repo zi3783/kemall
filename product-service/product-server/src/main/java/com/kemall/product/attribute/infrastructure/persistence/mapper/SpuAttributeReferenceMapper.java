@@ -21,6 +21,15 @@ public interface SpuAttributeReferenceMapper {
                   @Param("shopId") long shopId,
                   @Param("spuId") Long spuId);
 
+    /** 读取 SPU 上架状态（0=草稿，1=上架，2=下架）。 */
+    @Select("""
+            SELECT product_status FROM product_spu
+            WHERE id = #{spuId} AND tenant_id = #{tenantId} AND shop_id = #{shopId} AND deleted = 0
+            """)
+    Integer selectSpuStatus(@Param("tenantId") long tenantId,
+                            @Param("shopId") long shopId,
+                            @Param("spuId") Long spuId);
+
     /** 查询 SPU 绑定的店铺分类 ID（属性模板挂在店铺分类上）。 */
     @Select("""
             SELECT category_id FROM product_spu_category

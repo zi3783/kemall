@@ -20,6 +20,15 @@ public interface SkuSpecReferenceMapper {
                   @Param("shopId") long shopId,
                   @Param("spuId") Long spuId);
 
+    /** 读取 SPU 上架状态（0=草稿，1=上架，2=下架）。 */
+    @Select("""
+            SELECT product_status FROM product_spu
+            WHERE id = #{spuId} AND tenant_id = #{tenantId} AND shop_id = #{shopId} AND deleted = 0
+            """)
+    Integer selectSpuStatus(@Param("tenantId") long tenantId,
+                            @Param("shopId") long shopId,
+                            @Param("spuId") Long spuId);
+
     /** 校验 SKU 存在且属于当前租户/店铺/SPU（未删除）。 */
     @Select("""
             SELECT COUNT(1) FROM product_sku

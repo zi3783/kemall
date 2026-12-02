@@ -7,6 +7,7 @@ public enum ErrorCodes implements ErrorCode {
 
     PARAM_INVALID(40000, "参数校验失败"),
     TENANT_REQUIRED(40001, "缺少租户上下文"),
+    SHOP_REQUIRED(40002, "缺少店铺上下文"),
     UNAUTHORIZED(40100, "未登录或登录已过期"),
     FORBIDDEN(40300, "无访问权限"),
     NOT_FOUND(40400, "资源不存在"),

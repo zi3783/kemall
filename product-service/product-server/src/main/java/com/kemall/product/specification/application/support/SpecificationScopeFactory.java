@@ -1,7 +1,6 @@
 package com.kemall.product.specification.application.support;
 
-import com.kemall.common.security.model.LoginUser;
-import com.kemall.common.security.model.UserContext;
+import com.kemall.common.security.model.WorkspaceContexts;
 import com.kemall.product.specification.domain.exception.SpecificationBusinessException;
 import com.kemall.product.specification.domain.exception.SpecificationErrorCode;
 
@@ -14,13 +13,9 @@ public final class SpecificationScopeFactory {
     }
 
     public static ShopScope requireShop() {
-        LoginUser principal = UserContext.required();
-        Long tenantId = principal.getTenantId();
-        Long shopId = principal.getShopId();
-        if (tenantId == null || tenantId <= 0 || shopId == null || shopId <= 0) {
-            throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_SCOPE_REQUIRED);
-        }
-        return new ShopScope(tenantId, shopId);
+        return WorkspaceContexts.currentShop()
+                .map(scope -> new ShopScope(scope.tenantId(), scope.shopId()))
+                .orElseThrow(() -> new SpecificationBusinessException(SpecificationErrorCode.SPEC_SCOPE_REQUIRED));
     }
 
     public record ShopScope(long tenantId, long shopId) {

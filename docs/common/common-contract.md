@@ -299,3 +299,32 @@ if (!TokenClaimNames.PURPOSE_ACCESS.equals(claims.getTokenPurpose())) {
 - 本模块不会注册任何 Spring Bean，引入即用，无需自动配置。
 - 本模块不放业务常量（如订单状态），业务枚举请放在各服务自己的 api 模块。
 - 修改任何常量（header、claim、Redis key）都属于跨服务契约变更，必须同步网关、IAM 与所有下游服务。
+
+## 8. 摘要工具 Digests
+
+位置：`com.kemall.common.contract.util.Digests`。纯静态方法、零依赖、不注册 Bean，可在任何模块（含网关、定时任务、离线脚本）使用。
+
+| 方法 | 说明 |
+| --- | --- |
+| `sha256Hex(String text)` | 以 UTF-8 编码计算 SHA-256，返回 64 位小写十六进制；`null` 按空串处理 |
+| `sha256Hex(byte[] bytes)` | 字节数组版本 |
+
+典型用途：
+
+- 商品 SKU 规格组合哈希（`product-service` 的 `SpecHashCalculator` 已改为委托本类）
+- 内容指纹、幂等键、外部报文签名原文摘要
+
+使用约束：
+
+1. **摘要输入必须先规范化**。例如规格组合需先按 key 排序序列化为紧凑 JSON，再计算哈希；否则语义相同但序列化不同会得到不同哈希。
+2. 返回值为小写十六进制，数据库列建议 `VARCHAR(64)`，唯一索引可直接建在该列上。
+3. 不要用于密码存储（应使用 BCrypt/Argon2）。
+
+## 9. 通用错误码补充
+
+| 错误码 | 值 | 触发场景 |
+| --- | --- | --- |
+| `SHOP_REQUIRED` | 40002 | 需要店铺工作空间但当前上下文缺少 `tenantId/shopId`，由 `WorkspaceContexts.requireShop()` 抛出 |
+
+业务模块若需要自己的错误码（例如商品服务 30066/30104），应使用 `WorkspaceContexts.currentShop()` 自行 `orElseThrow`，而不是直接调用 `requireShop()`。
+

@@ -71,6 +71,7 @@ public class SpecificationAppService {
     public SpecificationInfo create(SpecificationScopeFactory.ShopScope scope, Long spuId,
                                     CreateSpecificationRequest request) {
         validateSpu(scope, spuId);
+        assertSpecMutable(scope, spuId);
         if (specificationRepository.existsByCode(scope.tenantId(), scope.shopId(), spuId,
                 request.getSpecCode(), null)) {
             throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_CODE_DUPLICATED,
@@ -124,6 +125,7 @@ public class SpecificationAppService {
     @Transactional(rollbackFor = Exception.class)
     public void delete(SpecificationScopeFactory.ShopScope scope, Long spuId, Long specificationId) {
         validateSpu(scope, spuId);
+        assertSpecMutable(scope, spuId);
         requireSpecification(scope, spuId, specificationId);
         if (skuSpecificationRepository.countBySpecificationId(specificationId) > 0) {
             throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_IN_USE_BY_SKU,
@@ -162,6 +164,15 @@ public class SpecificationAppService {
     public void validateSpu(SpecificationScopeFactory.ShopScope scope, Long spuId) {
         if (skuSpecReferenceMapper.countSpu(scope.tenantId(), scope.shopId(), spuId) == 0) {
             throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_SPU_NOT_FOUND,
+                    Map.of("spuId", spuId));
+        }
+    }
+
+    /** 上架后限制：禁止增删规格维度（规格值与 SKU 组合会随之变化）。 */
+    private void assertSpecMutable(SpecificationScopeFactory.ShopScope scope, Long spuId) {
+        Integer status = skuSpecReferenceMapper.selectSpuStatus(scope.tenantId(), scope.shopId(), spuId);
+        if (status != null && status == 1) {
+            throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_LOCKED_ON_SHELF,
                     Map.of("spuId", spuId));
         }
     }

@@ -3,6 +3,7 @@ package com.kemall.common.data.config;
 import com.baomidou.mybatisplus.annotation.DbType;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.handler.TenantLineHandler;
+import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
 import com.kemall.common.contract.error.BusinessException;
@@ -48,6 +49,9 @@ public class CommonDataAutoConfiguration {
             }));
         }
 
+        // 乐观锁：实体字段标注 @Version 后，updateById/update 会自动追加版本条件并递增版本号
+        interceptor.addInnerInterceptor(new OptimisticLockerInnerInterceptor());
+        // 分页拦截器需放在最后
         interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
         return interceptor;
     }
