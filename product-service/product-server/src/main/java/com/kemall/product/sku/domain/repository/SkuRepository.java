@@ -1,0 +1,30 @@
+package com.kemall.product.sku.domain.repository;
+
+import com.kemall.product.sku.domain.model.Sku;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * SKU 仓储端口。
+ */
+public interface SkuRepository {
+
+    List<Sku> findBySpuId(long tenantId, long shopId, Long spuId, Integer status, String keyword);
+
+    Optional<Sku> findByIdInScope(long tenantId, long shopId, Long spuId, Long id);
+
+    boolean existsByCode(long tenantId, long shopId, String skuCode, Long excludeId);
+
+    long countByBarcode(long tenantId, long shopId, String barcode, Long excludeId);
+
+    void insert(Sku sku);
+
+    void updateBasic(Sku sku);
+
+    void updateSpec(Long id, String specJson, String specHash);
+
+    void updateStatus(Long id, Integer status);
+
+    void softDelete(Long id);
+}

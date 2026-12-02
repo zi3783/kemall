@@ -11,6 +11,9 @@ public interface SkuSpecificationRepository {
 
     List<SkuSpecification> findBySkuId(long tenantId, long shopId, Long spuId, Long skuId);
 
+    /** 查询整个 SPU 下的绑定记录（供 SKU 列表批量组装）。 */
+    List<SkuSpecification> findBySpuId(long tenantId, long shopId, Long spuId);
+
     long countBySpecificationId(Long specificationId);
 
     long countBySpecificationValueId(Long specificationValueId);

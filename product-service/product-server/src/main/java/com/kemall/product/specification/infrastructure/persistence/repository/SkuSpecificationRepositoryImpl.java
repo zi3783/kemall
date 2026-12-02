@@ -35,6 +35,18 @@ public class SkuSpecificationRepositoryImpl implements SkuSpecificationRepositor
     }
 
     @Override
+    public List<SkuSpecification> findBySpuId(long tenantId, long shopId, Long spuId) {
+        return skuSpecificationMapper.selectList(Wrappers.<ProductSkuSpecificationPO>lambdaQuery()
+                        .eq(ProductSkuSpecificationPO::getTenantId, tenantId)
+                        .eq(ProductSkuSpecificationPO::getShopId, shopId)
+                        .eq(ProductSkuSpecificationPO::getSpuId, spuId)
+                        .orderByAsc(ProductSkuSpecificationPO::getSpecificationId))
+                .stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
+    @Override
     public long countBySpecificationId(Long specificationId) {
         Long total = skuSpecificationMapper.selectCount(Wrappers.<ProductSkuSpecificationPO>lambdaQuery()
                 .eq(ProductSkuSpecificationPO::getSpecificationId, specificationId));

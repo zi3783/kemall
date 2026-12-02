@@ -1,15 +1,15 @@
 package com.kemall.product.specification.application.service;
 
-import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kemall.product.api.dto.specification.BindSkuSpecificationsRequest;
-import com.kemall.product.api.dto.specification.SkuSpecificationBindItem;
 import com.kemall.product.api.dto.specification.SkuSpecificationDetail;
 import com.kemall.product.api.dto.specification.SkuSpecificationInfo;
 import com.kemall.product.api.dto.specification.SpecCombination;
 import com.kemall.product.api.dto.specification.SpecCombinationValue;
+import com.kemall.product.specification.application.support.SkuSpecComposer;
+import com.kemall.product.specification.application.support.SkuSpecResolver;
 import com.kemall.product.specification.application.support.SpecHashCalculator;
 import com.kemall.product.specification.application.support.SpecificationScopeFactory;
 import com.kemall.product.specification.domain.exception.SpecificationBusinessException;
@@ -29,19 +29,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
  * SKU 规格组合应用服务。
  *
- * <p>负责笛卡尔积组合生成、组合合法性校验、SKU 规格绑定与查询、规范化与哈希计算。</p>
+ * <p>负责笛卡尔积组合生成、SKU 规格绑定与查询；绑定规则与解析由 {@link SkuSpecResolver} 统一实现。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -63,6 +60,10 @@ public class SkuSpecificationAppService {
     private final SkuSpecReferenceMapper skuSpecReferenceMapper;
 
     private final SpecHashCalculator specHashCalculator;
+
+    private final SkuSpecResolver skuSpecResolver;
+
+    private final SkuSpecComposer skuSpecComposer;
 
     private final ObjectMapper objectMapper;
 
@@ -110,43 +111,7 @@ public class SkuSpecificationAppService {
         SkuSpecSnapshot snapshot = requireSku(scope, spuId, skuId);
         List<SkuSpecification> bindings = skuSpecificationRepository
                 .findBySkuId(scope.tenantId(), scope.shopId(), spuId, skuId);
-        if (bindings.isEmpty()) {
-            return SkuSpecificationInfo.builder()
-                    .skuId(skuId)
-                    .spuId(spuId)
-                    .specJson(parseSpecJson(snapshot.getSpecJson()))
-                    .specHash(snapshot.getSpecHash())
-                    .items(List.of())
-                    .build();
-        }
-        Map<Long, Specification> specifications = specificationRepository
-                .findBySpuId(scope.tenantId(), scope.shopId(), spuId)
-                .stream()
-                .collect(Collectors.toMap(Specification::getId, Function.identity()));
-        Map<Long, SpecificationValue> values = specificationValueRepository
-                .findBySpecificationIds(bindings.stream()
-                        .map(SkuSpecification::getSpecificationId)
-                        .collect(Collectors.toSet()))
-                .stream()
-                .collect(Collectors.toMap(SpecificationValue::getId, Function.identity()));
-        List<SkuSpecificationDetail> items = bindings.stream()
-                .map(binding -> {
-                    Specification specification = specifications.get(binding.getSpecificationId());
-                    SpecificationValue value = values.get(binding.getSpecificationValueId());
-                    if (specification == null || value == null) {
-                        return null;
-                    }
-                    return SkuSpecificationDetail.builder()
-                            .specificationId(specification.getId())
-                            .specCode(specification.getSpecCode())
-                            .specName(specification.getSpecName())
-                            .specificationValueId(value.getId())
-                            .valueCode(value.getValueCode())
-                            .valueName(value.getValueName())
-                            .build();
-                })
-                .filter(java.util.Objects::nonNull)
-                .toList();
+        List<SkuSpecificationDetail> items = composeDetails(scope, spuId, bindings);
         return SkuSpecificationInfo.builder()
                 .skuId(skuId)
                 .spuId(spuId)
@@ -164,83 +129,38 @@ public class SkuSpecificationAppService {
                                      BindSkuSpecificationsRequest request) {
         validateSpu(scope, spuId);
         requireSku(scope, spuId, skuId);
-        List<Specification> specifications = specificationRepository.findBySpuId(
-                scope.tenantId(), scope.shopId(), spuId);
-        List<SkuSpecificationBindItem> items = request.getItems();
 
-        TreeMap<String, String> specJson = new TreeMap<>();
-        List<SkuSpecification> bindings = new ArrayList<>();
-        if (specifications.isEmpty()) {
-            if (!items.isEmpty()) {
-                throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_BINDING_MISMATCH,
-                        Map.of("spuId", spuId, "reason", "无规格商品不允许绑定规格值"));
-            }
-        } else {
-            if (items.size() != specifications.size()) {
-                throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_BINDING_INCOMPLETE,
-                        Map.of("spuId", spuId, "expected", specifications.size(), "actual", items.size()));
-            }
-            Map<Long, Specification> specById = specifications.stream()
-                    .collect(Collectors.toMap(Specification::getId, Function.identity()));
-            Set<Long> covered = new HashSet<>();
-            for (SkuSpecificationBindItem item : items) {
-                Specification specification = specById.get(item.getSpecificationId());
-                if (specification == null) {
-                    throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_BINDING_MISMATCH,
-                            Map.of("spuId", spuId, "specificationId", item.getSpecificationId()));
-                }
-                if (!covered.add(specification.getId())) {
-                    throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_BINDING_MISMATCH,
-                            Map.of("spuId", spuId, "specificationId", specification.getId(),
-                                    "reason", "同一规格维度重复绑定"));
-                }
-                SpecificationValue value = specificationValueRepository
-                        .findByIdInScope(scope.tenantId(), scope.shopId(), spuId, item.getSpecificationValueId())
-                        .orElseThrow(() -> new SpecificationBusinessException(
-                                SpecificationErrorCode.SPEC_BINDING_MISMATCH,
-                                Map.of("spuId", spuId,
-                                        "specificationValueId", item.getSpecificationValueId())));
-                if (!specification.getId().equals(value.getSpecificationId())) {
-                    throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_BINDING_MISMATCH,
-                            Map.of("spuId", spuId, "specificationId", specification.getId(),
-                                    "specificationValueId", value.getId(),
-                                    "reason", "规格值不属于该规格维度"));
-                }
-                specJson.put(specification.getSpecCode(), value.getValueCode());
-                bindings.add(SkuSpecification.builder()
-                        .id(IdWorker.getId())
-                        .tenantId(scope.tenantId())
-                        .shopId(scope.shopId())
-                        .spuId(spuId)
-                        .skuId(skuId)
-                        .specificationId(specification.getId())
-                        .specificationValueId(value.getId())
-                        .build());
-            }
-        }
-
-        String canonicalJson = specJson.isEmpty()
-                ? SpecHashCalculator.EMPTY_SPEC_JSON
-                : specHashCalculator.canonicalJson(specJson);
-        String specHash = specHashCalculator.hash(canonicalJson);
-        if (skuSpecReferenceMapper.countSkuBySpecHash(scope.tenantId(), scope.shopId(), spuId, specHash, skuId) > 0) {
+        SkuSpecResolver.ResolvedSpec resolved = skuSpecResolver.resolve(
+                scope.tenantId(), scope.shopId(), spuId, skuId, request.getItems());
+        if (skuSpecReferenceMapper.countSkuBySpecHash(
+                scope.tenantId(), scope.shopId(), spuId, resolved.specHash(), skuId) > 0) {
             throw new SpecificationBusinessException(SpecificationErrorCode.SPEC_COMBINATION_DUPLICATED,
-                    Map.of("spuId", spuId, "skuId", skuId, "specHash", specHash));
+                    Map.of("spuId", spuId, "skuId", skuId, "specHash", resolved.specHash()));
         }
 
         skuSpecificationRepository.deleteBySkuId(scope.tenantId(), scope.shopId(), skuId);
-        for (SkuSpecification binding : bindings) {
+        for (SkuSpecification binding : resolved.bindings()) {
             skuSpecificationRepository.insert(binding);
         }
-        int updated = skuSpecReferenceMapper.updateSkuSpec(
-                scope.tenantId(), scope.shopId(), skuId, canonicalJson, specHash);
+        int updated = skuSpecReferenceMapper.updateSkuSpec(scope.tenantId(), scope.shopId(), skuId,
+                resolved.specJson(), resolved.specHash());
         if (updated == 0) {
             throw new SpecificationBusinessException(SpecificationErrorCode.SKU_NOT_FOUND,
                     Map.of("spuId", spuId, "skuId", skuId));
         }
         log.info("[SKU-SPEC] 绑定规格 spuId={} skuId={} size={} hash={}",
-                spuId, skuId, bindings.size(), specHash);
+                spuId, skuId, resolved.bindings().size(), resolved.specHash());
         return query(scope, spuId, skuId);
+    }
+
+    /** 将绑定记录组装为带规格/规格值名称的明细，按规格维度排序。 */
+    public List<SkuSpecificationDetail> composeDetails(SpecificationScopeFactory.ShopScope scope, Long spuId,
+                                                       List<SkuSpecification> bindings) {
+        if (bindings == null || bindings.isEmpty()) {
+            return List.of();
+        }
+        return skuSpecComposer.compose(
+                skuSpecComposer.loadContext(scope.tenantId(), scope.shopId(), spuId), bindings);
     }
 
     private void backtrack(List<Specification> specifications,
