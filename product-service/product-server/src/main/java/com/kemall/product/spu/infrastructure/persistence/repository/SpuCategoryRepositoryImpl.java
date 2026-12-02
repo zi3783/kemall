@@ -49,6 +49,17 @@ public class SpuCategoryRepositoryImpl implements SpuCategoryRepository {
     }
 
     @Override
+    public List<Long> findSpuIdsByCategoryGlobal(Long categoryId) {
+        return spuCategoryMapper.selectList(Wrappers.<ProductSpuCategoryPO>lambdaQuery()
+                        .select(ProductSpuCategoryPO::getSpuId)
+                        .eq(ProductSpuCategoryPO::getCategoryId, categoryId))
+                .stream()
+                .map(ProductSpuCategoryPO::getSpuId)
+                .distinct()
+                .toList();
+    }
+
+    @Override
     public void deleteBySpuId(long tenantId, long shopId, Long spuId) {
         spuCategoryMapper.delete(Wrappers.<ProductSpuCategoryPO>lambdaQuery()
                 .eq(ProductSpuCategoryPO::getTenantId, tenantId)

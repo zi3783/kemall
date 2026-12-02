@@ -18,6 +18,8 @@
 --   /v1/shop/spus/{spuId}/skus/{skuId}/specifications              SKU 规格绑定/查询
 --   /v1/shop/spus/{spuId}/media                                  商品媒体增删改查 + 排序
 --   /v1/shop/spus                                              SPU 增删改查 + 上下架 + 发布校验
+--   /v1/shop/spus                                              SPU 列表（关键字/SKU 编码/时间范围/排序）+ 详情
+--   /v1/platform/spus                                          平台商品列表 + 详情
 --   /v1/shop/spus/{spuId}/categories                           SPU 分类关联 + 排序
 --   /v1/shop/spus/{spuId}/skus                                 SKU 增删改查 + 启停
 --
@@ -92,6 +94,12 @@
 --      无 cost:read 权限时 costPrice 一律 null；无 cost:update 提交成本价 → 30210；
 --      删除 9422 → 成功（草稿）；8601 上架中删除其 SKU → 30211；8601 上架中改 SKU 规格 → 30209；
 --      禁用/启用 9421 → 成功，status 非 0/1 → 30212
+--  31. 后台查询（M9）：
+--      alpha_shop_mgr 店铺 9201：GET /v1/shop/spus 默认 updatedAt desc；
+--      skuCode=SKU-TEST-007 → 命中 8606；createdFrom 晚于 createdTo → 30302；
+--      sortBy=price → 30301；status=9 → 30130；
+--      platform_admin：GET /v1/platform/spus 返回全平台，tenantId=9101 过滤；
+--      详情 8605 → 成功；alpha_shop_mgr 调平台查询 → 403（无 product:platform:spu:list）
 -- =============================================================================
 
 USE product_db;

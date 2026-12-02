@@ -339,7 +339,10 @@ INSERT INTO sys_permission (id, perm_code, perm_name, perm_type) VALUES
 (9711, 'product:shop:spu:sku:delete',  '删除 SKU', 1),
 (9712, 'product:shop:spu:sku:status',  'SKU 启停', 1),
 (9713, 'product:shop:spu:sku:cost:read',   '查看 SKU 成本价', 1),
-(9714, 'product:shop:spu:sku:cost:update', '维护 SKU 成本价', 1);
+(9714, 'product:shop:spu:sku:cost:update', '维护 SKU 成本价', 1),
+-- 商品-平台 SPU 查询（product）
+(9715, 'product:platform:spu:list', '平台商品列表', 1),
+(9716, 'product:platform:spu:read', '平台商品详情', 1);
 
 -- ============================ 7. 角色-权限 ============================
 INSERT INTO role_permission (id, role_id, permission_id) VALUES
@@ -603,7 +606,12 @@ INSERT INTO role_permission (id, role_id, permission_id) VALUES
 (10160, 9531, 9707), (10161, 9531, 9708), (10162, 9531, 9709), (10163, 9531, 9710),
 (10164, 9531, 9711), (10165, 9531, 9712), (10166, 9531, 9713), (10167, 9531, 9714),
 (10168, 9541, 9707), (10169, 9541, 9708), (10170, 9541, 9709), (10171, 9541, 9710),
-(10172, 9541, 9711), (10173, 9541, 9712), (10174, 9541, 9713), (10175, 9541, 9714);
+(10172, 9541, 9711), (10173, 9541, 9712), (10174, 9541, 9713), (10175, 9541, 9714),
+-- ===== 平台商品查询权限 =====
+-- 平台超管：平台商品列表 + 详情
+(10176, 9501, 9715), (10177, 9501, 9716),
+-- 平台只读：平台商品列表 + 详情
+(10178, 9502, 9715), (10179, 9502, 9716);
 
 -- ============================ 8. 成员-角色 ============================
 INSERT INTO member_role (id, tenant_id, member_id, role_id) VALUES

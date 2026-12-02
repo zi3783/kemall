@@ -56,6 +56,30 @@ public class SkuRepositoryImpl implements SkuRepository {
     }
 
     @Override
+    public List<Long> findSpuIdsBySkuCode(long tenantId, long shopId, String skuCode) {
+        return skuMapper.selectList(Wrappers.<ProductSkuPO>lambdaQuery()
+                        .select(ProductSkuPO::getSpuId)
+                        .eq(ProductSkuPO::getTenantId, tenantId)
+                        .eq(ProductSkuPO::getShopId, shopId)
+                        .like(ProductSkuPO::getSkuCode, skuCode.trim()))
+                .stream()
+                .map(ProductSkuPO::getSpuId)
+                .distinct()
+                .toList();
+    }
+
+    @Override
+    public List<Long> findSpuIdsBySkuCodeGlobal(String skuCode) {
+        return skuMapper.selectList(Wrappers.<ProductSkuPO>lambdaQuery()
+                        .select(ProductSkuPO::getSpuId)
+                        .like(ProductSkuPO::getSkuCode, skuCode.trim()))
+                .stream()
+                .map(ProductSkuPO::getSpuId)
+                .distinct()
+                .toList();
+    }
+
+    @Override
     public boolean existsByCode(long tenantId, long shopId, String skuCode, Long excludeId) {
         Long total = skuMapper.selectCount(Wrappers.<ProductSkuPO>lambdaQuery()
                 .eq(ProductSkuPO::getTenantId, tenantId)

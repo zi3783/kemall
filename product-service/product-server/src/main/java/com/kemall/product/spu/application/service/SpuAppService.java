@@ -1,8 +1,6 @@
 package com.kemall.product.spu.application.service;
 
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
-import com.kemall.common.contract.result.PageQuery;
-import com.kemall.common.contract.result.PageResult;
 import com.kemall.product.api.dto.spu.CreateSpuRequest;
 import com.kemall.product.api.dto.spu.PublishCheckResult;
 import com.kemall.product.api.dto.spu.SpuInfo;
@@ -21,8 +19,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.Collection;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -41,26 +37,6 @@ public class SpuAppService {
     private final BrandAppService brandAppService;
 
     private final SpuPublishValidator spuPublishValidator;
-
-    public PageResult<SpuInfo> page(SpuScopeFactory.ShopScope scope, String keyword, Integer status,
-                                    Long brandId, Long categoryId, int page, int size) {
-        validateStatus(status);
-        Collection<Long> spuIds = null;
-        if (categoryId != null) {
-            spuIds = spuCategoryRepository.findSpuIdsByCategory(scope.tenantId(), scope.shopId(), categoryId);
-            if (spuIds.isEmpty()) {
-                return PageResult.of(List.of(), 0L, page, size);
-            }
-        }
-        PageQuery query = PageQuery.of(page, size);
-        List<SpuInfo> records = spuRepository.findPage(scope.tenantId(), scope.shopId(), keyword, status,
-                        brandId, spuIds, query.offset(), (int) query.size())
-                .stream()
-                .map(this::toInfo)
-                .toList();
-        long total = spuRepository.count(scope.tenantId(), scope.shopId(), keyword, status, brandId, spuIds);
-        return PageResult.of(records, total, query.page(), query.size());
-    }
 
     public SpuInfo get(SpuScopeFactory.ShopScope scope, Long spuId) {
         return toInfo(requireSpu(scope, spuId));
@@ -176,13 +152,6 @@ public class SpuAppService {
         return spuRepository.findByIdInScope(scope.tenantId(), scope.shopId(), spuId)
                 .orElseThrow(() -> new SpuBusinessException(SpuErrorCode.SPU_NOT_FOUND,
                         Map.of("spuId", spuId)));
-    }
-
-    private void validateStatus(Integer status) {
-        if (status != null && status != ProductSpu.STATUS_DRAFT
-                && status != ProductSpu.STATUS_ON_SHELF && status != ProductSpu.STATUS_OFF_SHELF) {
-            throw new SpuBusinessException(SpuErrorCode.SPU_STATUS_INVALID, Map.of("status", status));
-        }
     }
 
     private SpuInfo toInfo(ProductSpu spu) {

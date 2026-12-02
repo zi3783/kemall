@@ -13,11 +13,12 @@ public interface SpuRepository {
 
     Optional<ProductSpu> findByIdInScope(long tenantId, long shopId, Long id);
 
-    List<ProductSpu> findPage(long tenantId, long shopId, String keyword, Integer status, Long brandId,
-                              Collection<Long> spuIds, long offset, int size);
+    /** 平台视角按 ID 查询（不限租户/店铺）。 */
+    Optional<ProductSpu> findByIdGlobal(Long id);
 
-    long count(long tenantId, long shopId, String keyword, Integer status, Long brandId,
-               Collection<Long> spuIds);
+    List<ProductSpu> findPage(SpuQueryCriteria criteria, long offset, int size);
+
+    long count(SpuQueryCriteria criteria);
 
     boolean existsByCode(long tenantId, long shopId, String spuCode, Long excludeId);
 

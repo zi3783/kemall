@@ -14,6 +14,9 @@ public interface SpuCategoryRepository {
     /** 按分类反查 SPU（用于列表按分类过滤）。 */
     List<Long> findSpuIdsByCategory(long tenantId, long shopId, Long categoryId);
 
+    /** 按分类反查 SPU（平台视角，不限租户/店铺）。 */
+    List<Long> findSpuIdsByCategoryGlobal(Long categoryId);
+
     void deleteBySpuId(long tenantId, long shopId, Long spuId);
 
     void deleteBySpuIdAndCategoryId(Long spuId, Long categoryId);
