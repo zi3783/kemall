@@ -61,6 +61,24 @@ kemall:
       issuer: iam
       audience: kemall-api
 
+  media:
+    # 媒体域名白名单，为空表示不限制；生产环境填写 OSS/CDN 域名（支持子域名）
+    allowed-hosts: []
+    # 严格校验 URL 扩展名：无扩展名或扩展名不匹配均拒绝
+    verify-extension: true
+    allowed-image-extensions:
+      - jpg
+      - jpeg
+      - png
+      - webp
+      - gif
+    allowed-video-extensions:
+      - mp4
+      - webm
+    # 文件大小上限由文件服务执行，本服务仅声明约束
+    max-image-size-mb: 5
+    max-video-size-mb: 100
+
 # product_db 统一使用 deleted TINYINT(0/1) 逻辑删除
 mybatis-plus:
   global-config:

@@ -16,6 +16,7 @@
 --   /v1/shop/spus/{spuId}/specifications         规格维度 + 排序 + 组合生成
 --   /v1/shop/spus/{spuId}/specifications/{specificationId}/values  规格值 + 排序
 --   /v1/shop/spus/{spuId}/skus/{skuId}/specifications              SKU 规格绑定/查询
+--   /v1/shop/spus/{spuId}/media                                  商品媒体增删改查 + 排序
 --
 -- 账号与空间（密码统一 Test@123456，详见 IAM 测试数据）：
 --   platform_admin        平台空间      → 平台分类 / 平台品牌
@@ -64,11 +65,17 @@
 --  20. SKU 绑定：sku 9401 已绑 black/s，sku 9402 已绑 white/m；
 --      把 black/s 绑到 9402 → 30083；缺维度 → 30084；绑他规格值 → 30085
 --  21. 删除保护：删除 9101 → 30067（SKU 使用中）；删除 9201 → 30076
+--  22. 媒体列表（spu 8601）：主图 1、轮播 2、详情 2（含视频）、SKU 图 1；已删除 9507 不可见
+--  23. 媒体校验：usage=1 且 type=2 → 30099；usage=4 无 skuId → 30091；
+--      skuId 用 9403 绑到 8601 → 30096；URL 无扩展名/扩展名不符 → 30097；
+--      type=2 用 .jpg → 30097；域名白名单默认为空不拦截
+--  24. 主图自动替换：新增 9601 为主图后，9501 被软删，主图仅剩 9601
 -- =============================================================================
 
 USE product_db;
 
 -- ============================ 0. 清理旧测试数据 ============================
+DELETE FROM product_media               WHERE id BETWEEN 9501 AND 9599;
 DELETE FROM product_sku_specification   WHERE id BETWEEN 9301 AND 9399;
 DELETE FROM product_sku                 WHERE id BETWEEN 9401 AND 9499;
 DELETE FROM product_specification_value WHERE id BETWEEN 9201 AND 9299;
@@ -252,7 +259,33 @@ VALUES
 (9303, 9101, 9201, 8601, 9402, 9101, 9202),  -- 9402 颜色=白色
 (9304, 9101, 9201, 8601, 9402, 9102, 9204);  -- 9402 尺码=M
 
--- ============================ 14. 数据自检 ============================
+-- ============================ 14. 商品媒体 ============================
+-- URL 均带合法扩展名（严格校验开启）
+-- 9501 主图、9502/9503 轮播、9504 详情图、9506 详情视频、9505 SKU 图
+-- 9507 已软删（列表不可见）；9511 属于租户 9102 店铺 9204（隔离验证）
+INSERT INTO product_media
+(id, tenant_id, shop_id, spu_id, sku_id, media_type, media_usage, media_url, thumbnail_url, sort_no, deleted)
+VALUES
+(9501, 9101, 9201, 8601, NULL, 1, 1,
+ 'https://cdn.kemall.test/product/8601/main.jpg', NULL, 0, 0),
+(9502, 9101, 9201, 8601, NULL, 1, 2,
+ 'https://cdn.kemall.test/product/8601/gallery-1.jpg',
+ 'https://cdn.kemall.test/product/8601/gallery-1-thumb.jpg', 1, 0),
+(9503, 9101, 9201, 8601, NULL, 1, 2,
+ 'https://cdn.kemall.test/product/8601/gallery-2.png', NULL, 2, 0),
+(9504, 9101, 9201, 8601, NULL, 1, 3,
+ 'https://cdn.kemall.test/product/8601/detail-1.jpg', NULL, 0, 0),
+(9505, 9101, 9201, 8601, 9401, 1, 4,
+ 'https://cdn.kemall.test/product/8601/sku-9401.webp', NULL, 0, 0),
+(9506, 9101, 9201, 8601, NULL, 2, 3,
+ 'https://cdn.kemall.test/product/8601/detail-1.mp4',
+ 'https://cdn.kemall.test/product/8601/detail-cover.jpg', 1, 0),
+(9507, 9101, 9201, 8601, NULL, 1, 2,
+ 'https://cdn.kemall.test/product/8601/gallery-deleted.jpg', NULL, 3, 1),
+(9511, 9102, 9204, 8602, NULL, 1, 1,
+ 'https://cdn.kemall.test/product/8602/main.jpg', NULL, 0, 0);
+
+-- ============================ 15. 数据自检 ============================
 SELECT 'platform_category' AS tbl, COUNT(*) AS cnt FROM product_category WHERE id BETWEEN 8001 AND 8099
 UNION ALL SELECT 'shop_category',    COUNT(*) FROM product_category WHERE id BETWEEN 8101 AND 8299
 UNION ALL SELECT 'brand',            COUNT(*) FROM product_brand    WHERE id BETWEEN 8301 AND 8599
@@ -264,7 +297,8 @@ UNION ALL SELECT 'spu_attribute_value', COUNT(*) FROM product_spu_attribute_valu
 UNION ALL SELECT 'specification',     COUNT(*) FROM product_specification WHERE id BETWEEN 9101 AND 9199
 UNION ALL SELECT 'specification_value', COUNT(*) FROM product_specification_value WHERE id BETWEEN 9201 AND 9299
 UNION ALL SELECT 'sku',              COUNT(*) FROM product_sku WHERE id BETWEEN 9401 AND 9499
-UNION ALL SELECT 'sku_specification', COUNT(*) FROM product_sku_specification WHERE id BETWEEN 9301 AND 9399;
+UNION ALL SELECT 'sku_specification', COUNT(*) FROM product_sku_specification WHERE id BETWEEN 9301 AND 9399
+UNION ALL SELECT 'media',            COUNT(*) FROM product_media WHERE id BETWEEN 9501 AND 9599;
 
 -- 预期树形（平台，含禁用）：
 --   8001 数码
