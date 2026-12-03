@@ -19,6 +19,7 @@ import com.kemall.product.specification.application.support.SkuSpecComposer;
 import com.kemall.product.specification.application.support.SkuSpecResolver;
 import com.kemall.product.specification.domain.model.SkuSpecification;
 import com.kemall.product.specification.domain.repository.SkuSpecificationRepository;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -63,6 +64,8 @@ public class SkuAppService {
     private final SkuAbilityChecker skuAbilityChecker;
 
     private final ObjectMapper objectMapper;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     public List<SkuInfo> list(SkuScopeFactory.ShopScope scope, Long spuId, Integer status, String keyword) {
         requireSpu(scope, spuId);
@@ -146,6 +149,7 @@ public class SkuAppService {
         for (SkuSpecification binding : resolved.bindings()) {
             skuSpecificationRepository.insert(binding);
         }
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SKU] 新增 spuId={} skuId={} code={} hash={}",
                 spuId, skuId, sku.getSkuCode(), resolved.specHash());
         return get(scope, spuId, skuId);
@@ -205,6 +209,7 @@ public class SkuAppService {
         current.setWeightGram(request.getWeightGram());
         skuRepository.updateBasic(current);
 
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SKU] 修改 spuId={} skuId={}", spuId, skuId);
         return get(scope, spuId, skuId);
     }
@@ -218,6 +223,7 @@ public class SkuAppService {
         }
         skuReferenceMapper.deleteSpecBindings(scope.tenantId(), scope.shopId(), skuId);
         skuRepository.softDelete(skuId);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SKU] 删除 spuId={} skuId={}", spuId, skuId);
     }
 
@@ -229,6 +235,7 @@ public class SkuAppService {
             throw new SkuBusinessException(SkuErrorCode.SKU_STATUS_INVALID, Map.of("status", String.valueOf(status)));
         }
         skuRepository.updateStatus(skuId, status);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SKU] 状态变更 spuId={} skuId={} status={}", spuId, skuId, status);
         return get(scope, spuId, skuId);
     }

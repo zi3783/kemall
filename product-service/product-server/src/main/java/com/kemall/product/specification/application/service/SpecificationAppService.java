@@ -16,6 +16,7 @@ import com.kemall.product.specification.domain.repository.SkuSpecificationReposi
 import com.kemall.product.specification.domain.repository.SpecificationRepository;
 import com.kemall.product.specification.domain.repository.SpecificationValueRepository;
 import com.kemall.product.specification.infrastructure.persistence.mapper.SkuSpecReferenceMapper;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -43,6 +44,8 @@ public class SpecificationAppService {
     private final SkuSpecificationRepository skuSpecificationRepository;
 
     private final SkuSpecReferenceMapper skuSpecReferenceMapper;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     public List<SpecificationInfo> list(SpecificationScopeFactory.ShopScope scope, Long spuId) {
         validateSpu(scope, spuId);
@@ -102,6 +105,7 @@ public class SpecificationAppService {
         }
         log.info("[SPEC] 新增规格 spuId={} specificationId={} code={}",
                 spuId, specification.getId(), specification.getSpecCode());
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         return toInfo(specification, List.of());
     }
 
@@ -117,6 +121,7 @@ public class SpecificationAppService {
         }
         int sortNo = request.getSortNo() == null ? current.getSortNo() : request.getSortNo();
         specificationRepository.updateBasic(specificationId, request.getSpecName(), sortNo);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPEC] 修改规格 spuId={} specificationId={}", spuId, specificationId);
         return toInfo(requireSpecification(scope, spuId, specificationId),
                 specificationValueRepository.findBySpecificationId(specificationId));
@@ -133,6 +138,7 @@ public class SpecificationAppService {
         }
         specificationValueRepository.deleteBySpecificationId(specificationId);
         specificationRepository.deleteById(specificationId);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPEC] 删除规格 spuId={} specificationId={}", spuId, specificationId);
     }
 
@@ -158,6 +164,7 @@ public class SpecificationAppService {
         for (SortSpecificationItem item : request.getItems()) {
             specificationRepository.updateSortNo(item.getId(), item.getSortNo());
         }
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPEC] 规格排序 spuId={} size={}", spuId, request.getItems().size());
     }
 

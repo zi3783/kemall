@@ -16,6 +16,7 @@ import com.kemall.product.category.domain.exception.CategoryErrorCode;
 import com.kemall.product.category.domain.exception.CategoryNotFoundException;
 import com.kemall.product.category.domain.model.Category;
 import com.kemall.product.category.domain.repository.CategoryRepository;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -44,6 +45,8 @@ public class CategoryAppService {
     private static final String ROOT_PATH = "0/";
 
     private final CategoryRepository categoryRepository;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     public PageResult<CategoryInfo> page(CategoryScope scope, Long parentId, Integer status,
                                          String keyword, int page, int size) {
@@ -163,6 +166,7 @@ public class CategoryAppService {
                 sortNo, request.getDescription());
         log.info("[CATEGORY] 修改分类 scope={} categoryId={} parentChanged={}",
                 scope, categoryId, parentChanged);
+        syncVersionRepository.bumpByCategory(categoryId);
         return toInfo(requireCategory(scope, categoryId));
     }
 
@@ -185,6 +189,7 @@ public class CategoryAppService {
         validateStatus(status);
         requireCategory(scope, categoryId);
         categoryRepository.updateStatus(categoryId, status);
+        syncVersionRepository.bumpByCategory(categoryId);
         log.info("[CATEGORY] 分类状态变更 scope={} categoryId={} status={}", scope, categoryId, status);
     }
 

@@ -13,6 +13,7 @@ import com.kemall.product.brand.domain.exception.BrandErrorCode;
 import com.kemall.product.brand.domain.exception.BrandNotFoundException;
 import com.kemall.product.brand.domain.model.Brand;
 import com.kemall.product.brand.domain.repository.BrandRepository;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -31,6 +32,8 @@ import java.util.Map;
 public class BrandAppService {
 
     private final BrandRepository brandRepository;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     public PageResult<BrandInfo> page(BrandScope scope, Integer status, String keyword, int page, int size) {
         validateStatus(status);
@@ -100,6 +103,7 @@ public class BrandAppService {
                     Map.of("brandName", request.getBrandName()));
         }
         log.info("[BRAND] 修改品牌 scope={} brandId={}", scope, brandId);
+        syncVersionRepository.bumpByBrand(brandId);
         return toInfo(requireBrand(scope, brandId));
     }
 

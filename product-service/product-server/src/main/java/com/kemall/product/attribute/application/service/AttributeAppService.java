@@ -15,6 +15,7 @@ import com.kemall.product.attribute.domain.exception.AttributeErrorCode;
 import com.kemall.product.attribute.domain.model.Attribute;
 import com.kemall.product.attribute.domain.repository.AttributeRepository;
 import com.kemall.product.attribute.infrastructure.persistence.mapper.SpuAttributeReferenceMapper;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -42,6 +43,8 @@ public class AttributeAppService {
     private final AttributeRepository attributeRepository;
 
     private final SpuAttributeReferenceMapper spuAttributeReferenceMapper;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     /** 管理列表（精确作用域）。 */
     public PageResult<AttributeInfo> page(AttributeScopeFactory.ManagementScope scope,
@@ -145,6 +148,7 @@ public class AttributeAppService {
                 request.getSearchable() == null ? current.getSearchable() : flag(request.getSearchable()),
                 request.getFilterable() == null ? current.getFilterable() : flag(request.getFilterable()));
         log.info("[ATTRIBUTE] 修改属性 attributeId={} scope={} inputType={}", attributeId, scope.scope(), inputType);
+        syncVersionRepository.bumpByAttribute(attributeId);
         return toInfo(requireInScope(scope, attributeId));
     }
 

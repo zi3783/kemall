@@ -12,6 +12,7 @@ import com.kemall.product.spu.domain.exception.SpuErrorCode;
 import com.kemall.product.spu.domain.model.ProductSpu;
 import com.kemall.product.spu.domain.repository.SpuCategoryRepository;
 import com.kemall.product.spu.domain.repository.SpuRepository;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -37,6 +38,8 @@ public class SpuAppService {
     private final BrandAppService brandAppService;
 
     private final SpuPublishValidator spuPublishValidator;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     public SpuInfo get(SpuScopeFactory.ShopScope scope, Long spuId) {
         return toInfo(requireSpu(scope, spuId));
@@ -70,6 +73,7 @@ public class SpuAppService {
             throw new SpuBusinessException(SpuErrorCode.SPU_CODE_DUPLICATED,
                     Map.of("spuCode", request.getSpuCode()));
         }
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spu.getId());
         log.info("[SPU] 新增商品 spuId={} code={} tenant={} shop={}",
                 spu.getId(), spu.getSpuCode(), scope.tenantId(), scope.shopId());
         return toInfo(spu);
@@ -96,6 +100,7 @@ public class SpuAppService {
             throw new SpuBusinessException(SpuErrorCode.SPU_VERSION_CONFLICT,
                     Map.of("spuId", spuId, "version", request.getVersion()));
         }
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPU] 修改商品 spuId={} version={}->{}", spuId, request.getVersion(), request.getVersion() + 1);
         return toInfo(requireSpu(scope, spuId));
     }
@@ -108,6 +113,7 @@ public class SpuAppService {
         }
         spuCategoryRepository.deleteBySpuId(scope.tenantId(), scope.shopId(), spuId);
         spuRepository.softDelete(spuId);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPU] 删除商品 spuId={}", spuId);
     }
 
@@ -125,6 +131,7 @@ public class SpuAppService {
         }
         spuPublishValidator.assertPublishable(current, scope);
         spuRepository.updateStatus(spuId, ProductSpu.STATUS_ON_SHELF, LocalDateTime.now());
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPU] 商品上架 spuId={}", spuId);
         return toInfo(requireSpu(scope, spuId));
     }
@@ -138,6 +145,7 @@ public class SpuAppService {
                     Map.of("spuId", spuId, "status", current.getProductStatus()));
         }
         spuRepository.updateStatus(spuId, ProductSpu.STATUS_OFF_SHELF, null);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPU] 商品下架 spuId={}", spuId);
         return toInfo(requireSpu(scope, spuId));
     }

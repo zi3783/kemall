@@ -52,6 +52,8 @@ kemall:
       - /swagger-ui.html
       - /favicon.ico
       - /error
+      # 消费者商品详情/SKU/分类树（匿名）
+      - /v1/products/**
     jwt:
       # 与 IAM、网关共用同一 Base64 密钥
       secret: mK3vT9xQ2pL7wR5nY8cJ4hF6bD1sA0zGqW2eU7iO9rPk

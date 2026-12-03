@@ -1,0 +1,62 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: data-sync-service
+  profiles:
+    default: dev
+  threads:
+    virtual:
+      enabled: true
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${ke.addr:127.0.0.1}:8848
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${ke.addr:127.0.0.1}:3307/product_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: 123456
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+      connection-timeout: 3000
+  kafka:
+    bootstrap-servers: ${ke.addr:127.0.0.1}:9092
+    consumer:
+      group-id: data-sync-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      max-poll-records: 1
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      # 单线程串行消费；失败由 DefaultErrorHandler 重试 3 次后投递死信 Topic
+      concurrency: 1
+      ack-mode: record
+
+mybatis-plus:
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+kemall:
+  elasticsearch:
+    uris:
+      - http://${ke.addr:127.0.0.1}:9200
+    index: kemall_spu_v1
+    alias: kemall_spu
+  sync:
+    topic: product_sync_version
+    consumer-group: data-sync-service
+    dead-letter-topic: product_sync_version.DLT
+    reconcile:
+      cron: "0 30 3 * * *"
+    full-sync:
+      enabled: false

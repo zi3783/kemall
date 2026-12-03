@@ -22,6 +22,7 @@ import com.kemall.product.specification.domain.repository.SpecificationRepositor
 import com.kemall.product.specification.domain.repository.SpecificationValueRepository;
 import com.kemall.product.specification.infrastructure.persistence.mapper.SkuSpecReferenceMapper;
 import com.kemall.product.specification.infrastructure.persistence.mapper.SkuSpecSnapshot;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,8 @@ public class SkuSpecificationAppService {
     private final SkuSpecComposer skuSpecComposer;
 
     private final ObjectMapper objectMapper;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     /**
      * 生成规格组合（多规格笛卡尔积）；无规格商品返回单个空组合。
@@ -150,6 +153,7 @@ public class SkuSpecificationAppService {
         }
         log.info("[SKU-SPEC] 绑定规格 spuId={} skuId={} size={} hash={}",
                 spuId, skuId, resolved.bindings().size(), resolved.specHash());
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         return query(scope, spuId, skuId);
     }
 

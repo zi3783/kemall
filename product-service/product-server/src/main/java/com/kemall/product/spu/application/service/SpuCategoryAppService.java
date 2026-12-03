@@ -14,6 +14,7 @@ import com.kemall.product.spu.domain.model.ProductSpu;
 import com.kemall.product.spu.domain.model.SpuCategoryLink;
 import com.kemall.product.spu.domain.repository.SpuCategoryRepository;
 import com.kemall.product.spu.domain.repository.SpuRepository;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -48,6 +49,8 @@ public class SpuCategoryAppService {
     private final SpuCategoryRepository spuCategoryRepository;
 
     private final CategoryRepository categoryRepository;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     public List<SpuCategoryInfo> list(SpuScopeFactory.ShopScope scope, Long spuId) {
         requireSpu(scope, spuId);
@@ -137,6 +140,7 @@ public class SpuCategoryAppService {
         }
         log.info("[SPU-CATEGORY] 批量保存 spuId={} platform={} shopCount={}",
                 spuId, request.getPlatformCategoryId(), shopIds.size());
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         return list(scope, spuId);
     }
 
@@ -156,6 +160,7 @@ public class SpuCategoryAppService {
                     Map.of("spuId", spuId, "categoryId", categoryId));
         }
         spuCategoryRepository.deleteBySpuIdAndCategoryId(spuId, categoryId);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPU-CATEGORY] 移除分类 spuId={} categoryId={}", spuId, categoryId);
     }
 
@@ -181,6 +186,7 @@ public class SpuCategoryAppService {
         for (SortSpuCategoryItem item : request.getItems()) {
             spuCategoryRepository.updateSortNo(spuId, item.getCategoryId(), item.getSortNo());
         }
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPU-CATEGORY] 分类排序 spuId={} size={}", spuId, request.getItems().size());
     }
 

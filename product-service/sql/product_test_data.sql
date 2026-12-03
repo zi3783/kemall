@@ -22,6 +22,8 @@
 --   /v1/platform/spus                                          平台商品列表 + 详情
 --   /v1/shop/spus/{spuId}/categories                           SPU 分类关联 + 排序
 --   /v1/shop/spus/{spuId}/skus                                 SKU 增删改查 + 启停
+--   /v1/products/{spuId}、/v1/products/{spuId}/skus、/v1/products/categories/tree
+--                                                              消费者商品详情（匿名）/SKU/平台分类树
 --
 -- 账号与空间（密码统一 Test@123456，详见 IAM 测试数据）：
 --   platform_admin        平台空间      → 平台分类 / 平台品牌
@@ -100,11 +102,16 @@
 --      sortBy=price → 30301；status=9 → 30130；
 --      platform_admin：GET /v1/platform/spus 返回全平台，tenantId=9101 过滤；
 --      详情 8605 → 成功；alpha_shop_mgr 调平台查询 → 403（无 product:platform:spu:list）
+--  32. 消费者接口（M10，匿名）：
+--      GET /v1/products/8605 → 详情含 detailContent 富文本、images、attributes、specs、价格区间；
+--      GET /v1/products/8605/skus → 仅启用 SKU；GET /v1/products/categories/tree → 平台启用分类树；
+--      草稿/下架/不存在商品（8604、999999）→ 30401；搜索与补全走 search-service（ES）。
 -- =============================================================================
 
 USE product_db;
 
 -- ============================ 0. 清理旧测试数据 ============================
+DELETE FROM product_sync_version      WHERE spu_id BETWEEN 8601 AND 8699;
 DELETE FROM product_media               WHERE id BETWEEN 9501 AND 9599;
 DELETE FROM product_sku_specification   WHERE id BETWEEN 9301 AND 9399;
 DELETE FROM product_sku                 WHERE id BETWEEN 9401 AND 9499;

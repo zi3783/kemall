@@ -1,0 +1,26 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: search-service
+  profiles:
+    default: dev
+  threads:
+    virtual:
+      enabled: true
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${ke.addr:127.0.0.1}:8848
+
+kemall:
+  elasticsearch:
+    uris:
+      - http://${ke.addr:127.0.0.1}:9200
+    alias: kemall_spu
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn

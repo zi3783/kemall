@@ -13,6 +13,7 @@ import com.kemall.product.media.domain.exception.MediaErrorCode;
 import com.kemall.product.media.domain.model.ProductMedia;
 import com.kemall.product.media.domain.repository.MediaRepository;
 import com.kemall.product.media.infrastructure.persistence.mapper.MediaReferenceMapper;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -49,6 +50,8 @@ public class MediaAppService {
     private final MediaReferenceMapper mediaReferenceMapper;
 
     private final MediaUrlValidator mediaUrlValidator;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     public List<MediaInfo> list(MediaScopeFactory.ShopScope scope, Long spuId,
                                 Integer mediaUsage, Integer mediaType) {
@@ -94,6 +97,7 @@ public class MediaAppService {
         if (media.getMediaUsage() == USAGE_MAIN) {
             replaceMainImages(scope, spuId, media.getId());
         }
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[MEDIA] 新增媒体 spuId={} mediaId={} type={} usage={}",
                 spuId, media.getId(), media.getMediaType(), media.getMediaUsage());
         return toInfo(media);
@@ -125,6 +129,7 @@ public class MediaAppService {
         if (mediaUsage == USAGE_MAIN) {
             replaceMainImages(scope, spuId, mediaId);
         }
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[MEDIA] 修改媒体 spuId={} mediaId={} type={} usage={}", spuId, mediaId, mediaType, mediaUsage);
         return toInfo(requireMedia(scope, spuId, mediaId));
     }
@@ -134,6 +139,7 @@ public class MediaAppService {
         validateSpu(scope, spuId);
         requireMedia(scope, spuId, mediaId);
         mediaRepository.deleteById(mediaId);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[MEDIA] 删除媒体 spuId={} mediaId={}", spuId, mediaId);
     }
 
@@ -160,6 +166,7 @@ public class MediaAppService {
         for (SortMediaItem item : request.getItems()) {
             mediaRepository.updateSortNo(item.getId(), item.getSortNo());
         }
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[MEDIA] 媒体排序 spuId={} size={}", spuId, request.getItems().size());
     }
 

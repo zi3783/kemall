@@ -15,6 +15,7 @@ import com.kemall.product.attribute.domain.repository.AttributeRepository;
 import com.kemall.product.attribute.domain.repository.CategoryAttributeRepository;
 import com.kemall.product.attribute.domain.repository.SpuAttributeValueRepository;
 import com.kemall.product.attribute.infrastructure.persistence.mapper.SpuAttributeReferenceMapper;
+import com.kemall.product.sync.domain.repository.SyncVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -51,6 +52,8 @@ public class SpuAttributeValueAppService {
     private final AttributeValueValidator valueValidator;
 
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
+    private final SyncVersionRepository syncVersionRepository;
 
     public List<SpuAttributeValueInfo> list(AttributeScopeFactory.ShopScope scope, Long spuId) {
         validateSpu(scope, spuId);
@@ -94,6 +97,7 @@ public class SpuAttributeValueAppService {
                 .valueJson(valueJson)
                 .build();
         spuAttributeValueRepository.insert(value);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPU-ATTRIBUTE] 新增属性值 tenantId={} shopId={} spuId={} attributeId={}",
                 scope.tenantId(), scope.shopId(), spuId, attribute.getId());
         return toInfo(attribute, value);
@@ -112,6 +116,7 @@ public class SpuAttributeValueAppService {
                         Map.of("spuId", spuId, "attributeId", attributeId)));
         String valueJson = valueValidator.validateAndSerialize(attribute, value);
         spuAttributeValueRepository.updateValue(existing.getId(), valueJson);
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPU-ATTRIBUTE] 修改属性值 spuId={} attributeId={}", spuId, attributeId);
         return SpuAttributeValueInfo.builder()
                 .attributeId(attribute.getId())
@@ -140,6 +145,7 @@ public class SpuAttributeValueAppService {
             }
         });
         spuAttributeValueRepository.deleteById(existing.getId());
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         log.info("[SPU-ATTRIBUTE] 删除属性值 spuId={} attributeId={}", spuId, attributeId);
     }
 
@@ -231,6 +237,7 @@ public class SpuAttributeValueAppService {
         }
         log.info("[SPU-ATTRIBUTE] 批量保存 spuId={} size={} deleted={}",
                 spuId, request.getItems().size(), toDelete.size());
+        syncVersionRepository.bump(scope.tenantId(), scope.shopId(), spuId);
         return result;
     }
 
