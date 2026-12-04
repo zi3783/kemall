@@ -1,0 +1,58 @@
+package com.kemall.product.api.rpc;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.io.Serial;
+import java.io.Serializable;
+
+/**
+ * 商品 SKU 快照 RPC 传输对象。
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class ProductSkuSnapshotRpcInfo implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
+    private Long skuId;
+
+    private Long spuId;
+
+    /** SKU 所属租户 */
+    private Long tenantId;
+
+    /** SKU 所属店铺 */
+    private Long shopId;
+
+    private String skuName;
+
+    /** SKU 规格 JSON 原文 */
+    private String specJson;
+
+    /** 售价，最小货币单位 */
+    private Long salePrice;
+
+    private String currency;
+
+    /** 1 启用，0 禁用 */
+    private Integer skuStatus;
+
+    private String spuName;
+
+    private String mainImage;
+
+    /** 0 草稿，1 上架，2 下架；null 表示 SPU 不存在或已删除 */
+    private Integer spuStatus;
+
+    /** SPU 所属租户 */
+    private Long spuTenantId;
+
+    /** SPU 所属店铺 */
+    private Long spuShopId;
+}

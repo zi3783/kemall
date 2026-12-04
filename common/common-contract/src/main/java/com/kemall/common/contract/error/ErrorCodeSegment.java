@@ -10,6 +10,7 @@ public final class ErrorCodeSegment {
     public static final int IAM = 20000;
     public static final int PRODUCT = 30000;
     public static final int TRADE = 40000;
+    public static final int CART = 43000;
     public static final int PAY = 50000;
     public static final int MARKETING = 60000;
 
