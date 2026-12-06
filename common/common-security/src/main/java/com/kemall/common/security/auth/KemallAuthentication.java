@@ -1,7 +1,11 @@
 package com.kemall.common.security.auth;
 
 import com.kemall.common.security.model.LoginUser;
+
+import java.util.Collection;
+
 import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
 
 /**
  * 已认证登录主体：principal 为 {@link LoginUser}，authorities 为 {@link LazyAuthoritySet}（懒加载）。
@@ -15,8 +19,11 @@ public class KemallAuthentication extends AbstractAuthenticationToken {
 
     private final LoginUser principal;
 
+    private final Collection<GrantedAuthority> authorities;
+
     public KemallAuthentication(LoginUser principal, LazyAuthoritySet authorities) {
-        super(authorities);
+        super(null);
+        this.authorities = authorities;
         this.principal = principal;
         setAuthenticated(true);
     }
@@ -33,5 +40,10 @@ public class KemallAuthentication extends AbstractAuthenticationToken {
 
     public LoginUser getLoginUser() {
         return principal;
+    }
+
+    @Override
+    public Collection<GrantedAuthority> getAuthorities() {
+        return this.authorities;
     }
 }

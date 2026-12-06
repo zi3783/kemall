@@ -1,5 +1,6 @@
 package com.kemall.iam.workspace.application.service;
 
+import com.kemall.common.security.auth.LazyAuthoritySet;
 import com.kemall.common.security.model.UserContext;
 import com.kemall.iam.api.dto.auth.TokenInfo;
 import com.kemall.iam.api.dto.workspace.SwitchWorkspaceRequest;
@@ -21,9 +22,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -124,6 +128,13 @@ public class WorkspaceAppService {
             sessionStore.updateSession(session);
             sessionStore.saveRefreshTokenHash(sessionId, tokenInfo.getRefreshToken());
 
+
+            LazyAuthoritySet authorities = (LazyAuthoritySet) SecurityContextHolder.getContext().getAuthentication().getAuthorities();
+
+            authorities.putUserInfo(tenantId, shopId, memberId, platformMemberId);
+            authorities.size();
+
+            
             log.info("[WORKSPACE] 切换成功 userId={} sessionId={} type={} tenantId={} shopId={}",
                     userId, sessionId, type, tenantId, shopId);
 

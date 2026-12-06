@@ -69,4 +69,11 @@ public class LazyAuthoritySet extends AbstractSet<GrantedAuthority> {
             return delegate;
         }
     }
+
+    public void putUserInfo(Long tenantId, Long shopId, Long memberId, Long platformMemberId){
+        this.user.setTenantId(tenantId);
+        this.user.setShopId(shopId);
+        this.user.setMemberId(memberId);
+        this.user.setPlatformMemberId(platformMemberId);
+    }
 }
