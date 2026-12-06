@@ -2,7 +2,7 @@
 
 ## 1. 项目定位
 
-Kemall 是基于 Spring Boot 3 / Spring Cloud 的多租户电商后端工程。当前构建的模块为公共基础库 `common`、统一入口 `gateway` 与身份权限服务 `iam-service`；仓库根目录下的 `kemall-account`、`kemall-cart`、`kemall-trade` 等目录尚未纳入根 pom，不参与当前构建。
+Kemall 是基于 Spring Boot 3 / Spring Cloud 的多租户电商后端工程。当前构建的模块为公共基础库 `common`、统一入口 `gateway`、身份权限服务 `iam-service`、商品服务 `product-service`、搜索服务 `search-service` 与数据同步服务 `data-sync-service`；仓库根目录下的 `kemall-account`、`kemall-cart`、`kemall-trade` 等目录尚未纳入根 pom，不参与当前构建。
 
 ### 技术栈版本
 
@@ -19,10 +19,12 @@ Kemall 是基于 Spring Boot 3 / Spring Cloud 的多租户电商后端工程。�
 | Redisson | 4.5.0 | IAM Redis 客户端 |
 | jjwt | 0.12.6 | JWT 签发与验签 |
 | Knife4j | 4.5.0 | 接口文档与网关聚合 |
+| Elasticsearch Java | 8.13.3 | search-service / data-sync-service |
+| Spring Kafka | 随 Spring Boot 管理 | data-sync-service 消费 Canal 消息 |
 | MapStruct | 1.6.3 | 对象映射 |
 | Lombok | 随 Spring Boot 管理 | 编译期简化代码 |
 
-Seata 2.5.0、Dubbo 3.2.7、xxl-job 3.1.1、Elasticsearch Java 8.13.3 目前仅在根 pom 中做版本管理，当前模块未启用。
+Seata 2.5.0、Dubbo 3.2.7、xxl-job 3.1.1 目前仅在根 pom 中做版本管理，当前模块未启用；Elasticsearch Java 8.13.3 已用于 search-service 与 data-sync-service，消息队列使用 Spring Kafka（版本由 Spring Boot BOM 管理）。
 
 ### 服务端口
 
@@ -30,6 +32,9 @@ Seata 2.5.0、Dubbo 3.2.7、xxl-job 3.1.1、Elasticsearch Java 8.13.3 目前仅�
 | --- | --- | --- |
 | gateway | 8081 | `gateway` |
 | iam-service | 8082 | `iam-service` |
+| product-service | 8083 | `product-service` |
+| data-sync-service | 8084 | `data-sync-service` |
+| search-service | 8085 | `search-service` |
 
 ## 2. 模块地图
 
@@ -38,6 +43,9 @@ graph TD
     K[kemall 1.0-SNAPSHOT<br/>聚合 pom] --> C[common<br/>聚合 pom]
     K --> G[gateway<br/>8081]
     K --> I[iam-service<br/>聚合 pom]
+    K --> P[product-service<br/>聚合 pom]
+    K --> S[search-service<br/>聚合 pom]
+    K --> D[data-sync-service<br/>8084]
 
     C --> CC[common-contract<br/>纯契约]
     C --> CW[common-web<br/>Web 横切]
@@ -53,6 +61,8 @@ graph TD
     IS --> CW
     IS --> CS
     IS --> CD
+    P --> CW
+    S --> CW
     CW --> CC
     CS --> CC
     CD --> CC
@@ -70,6 +80,9 @@ graph TD
 | [gateway](gateway/README.md) | 路由、第一重 JWT 认证、会话吊销校验、上下文头注入、文档聚合 |
 | iam-service/iam-api | 认证、用户、租户、权限等 DTO 契约 |
 | [iam-service/iam-server](iam/iam-service.md) | 认证签发、会话管理、用户与权限业务实现 |
+| product-service/product-server | SPU / SKU / 媒体 / 属性 / 规格 / 分类管理，消费者商品详情、SKU 与分类树 |
+| [search-service/search-server](search/search-api.md) | 基于 ES 的商品搜索与搜索补全 |
+| [data-sync-service](sync/data-sync-service.md) | 消费 Canal Kafka 消息，组装商品文档写入 ES，并提供每日对账与全量重建 |
 
 ## 3. 本地启动顺序与环境依赖
 
@@ -79,6 +92,9 @@ graph TD
 | --- | --- | --- |
 | Nacos | `172.24.223.134:8848`（dev） | `ke.addr`；网关默认回退 `127.0.0.1` |
 | MySQL | `172.24.223.134:3306`，库 `iam_db` | iam-service 的 `spring.datasource.*` |
+| MySQL | `172.24.223.134:3307`，库 `product_db` | product-service / data-sync-service 的 `spring.datasource.*` |
+| Kafka | `172.24.223.134:9092`，Topic `product_sync_version` | data-sync-service 的 `spring.kafka.*` |
+| Elasticsearch | `172.24.223.134:9200`，别名 `kemall_spu` | search-service / data-sync-service 的 `kemall.elasticsearch.*` |
 | Redis | `172.24.223.134:6379`，db `0` | 网关与 IAM 的 `spring.data.redis.*` |
 
 `ke.addr` 由 `application-dev.yaml` 提供，也可通过启动参数 `--ke.addr=<host>` 或环境变量 `KE_ADDR` 覆盖。网关的 Nacos / Redis 地址带有 `127.0.0.1` 默认值，IAM 的数据库与 Redis 地址没有默认值，必须显式提供。
@@ -88,16 +104,18 @@ graph TD
 ### 3.2 启动顺序
 
 1. 启动 Nacos（8848）。
-2. 启动 MySQL（3306，创建 `iam_db` 并完成建表）。
-3. 启动 Redis（6379）。
-4. 启动 iam-service（8082），确认已注册到 Nacos。
+2. 启动 MySQL：3306 的 `iam_db`；3307 的 `product_db`（执行建表与 `product-service/sql` 下的迁移脚本）。
+3. 启动 Redis（6379）、Kafka（9092）与 Elasticsearch（9200，需安装 IK 分词插件）。
+4. 启动 iam-service（8082）、product-service（8083）、search-service（8085）与 data-sync-service（8084），确认已注册到 Nacos。
 5. 启动 gateway（8081），确认已注册到 Nacos。
 
 启动后访问：
 
 - 网关文档聚合：`http://127.0.0.1:8081/doc.html`
 - IAM 文档：`http://127.0.0.1:8082/doc.html`
-- 业务接口入口：`http://127.0.0.1:8081/api/iam/v1/...`
+- 商品文档：`http://127.0.0.1:8083/doc.html`
+- 搜索文档：`http://127.0.0.1:8085/doc.html`
+- 业务接口入口：`http://127.0.0.1:8081/api/iam/v1/...`、`http://127.0.0.1:8081/api/product/v1/...`、`http://127.0.0.1:8081/api/search/v1/...`
 
 ### 3.3 开发期运行
 
@@ -151,4 +169,7 @@ java -jar iam-service/iam-server/target/iam-server-1.0-SNAPSHOT.jar --ke.addr=<h
 | --- | --- |
 | [公共模块](common/README.md) | `common-contract` / `common-web` / `common-security` / `common-data` 的契约与自动装配 |
 | [IAM 服务](iam/iam-service.md) | 认证、Token 签发、会话、用户、租户与权限模型 |
+| [消费者商品接口](product/product-consumer-api.md) | product-service 商品详情、SKU 列表与平台分类树（匿名） |
+| [搜索服务接口](search/search-api.md) | search-service 商品搜索与搜索补全（匿名） |
+| [数据同步服务](sync/data-sync-service.md) | Canal → Kafka → ES 同步契约、索引结构、对账与全量重建 |
 | [网关](gateway/README.md) | 请求链路、鉴权细节、路由表、Nacos 与 locator、文档聚合、配置与排错 |
