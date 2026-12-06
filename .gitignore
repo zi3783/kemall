@@ -13,3 +13,6 @@ target/
 .vscode/
 
 .openidea
+
+http/
+.http
