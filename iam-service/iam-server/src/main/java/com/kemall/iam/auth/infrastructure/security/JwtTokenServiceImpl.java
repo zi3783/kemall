@@ -1,7 +1,7 @@
 package com.kemall.iam.auth.infrastructure.security;
 
 import com.kemall.common.contract.jwt.JwtClaims;
-import com.kemall.common.security.jwt.JwtTokenVerifier;
+import com.kemall.common.security.token.JwtTokenVerifier;
 import com.kemall.iam.api.dto.auth.TokenInfo;
 import com.kemall.iam.auth.application.port.JwtTokenService;
 import com.kemall.iam.auth.domain.model.TokenClaims;

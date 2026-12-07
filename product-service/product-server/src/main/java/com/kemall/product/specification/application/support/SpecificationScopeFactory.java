@@ -1,6 +1,6 @@
 package com.kemall.product.specification.application.support;
 
-import com.kemall.common.security.model.WorkspaceContexts;
+import com.kemall.common.security.context.WorkspaceContexts;
 import com.kemall.product.specification.domain.exception.SpecificationBusinessException;
 import com.kemall.product.specification.domain.exception.SpecificationErrorCode;
 

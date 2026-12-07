@@ -4,7 +4,7 @@ import com.kemall.common.contract.result.PageResult;
 import com.kemall.iam.api.dto.tenancy.CreateTenantRequest;
 import com.kemall.iam.api.dto.tenancy.TenantInfo;
 import com.kemall.iam.api.enums.TenantStatus;
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 import com.kemall.iam.tenancy.application.support.AfterCommitExecutor;
 import com.kemall.iam.tenancy.application.support.PageParams;
 import com.kemall.iam.tenancy.domain.exception.TenancyBusinessException;

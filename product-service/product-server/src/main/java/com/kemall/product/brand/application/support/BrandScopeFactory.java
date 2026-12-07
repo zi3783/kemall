@@ -1,7 +1,7 @@
 package com.kemall.product.brand.application.support;
 
-import com.kemall.common.security.model.LoginUser;
-import com.kemall.common.security.model.UserContext;
+import com.kemall.common.security.context.LoginUser;
+import com.kemall.common.security.context.UserContext;
 import com.kemall.product.brand.domain.exception.BrandBusinessException;
 import com.kemall.product.brand.domain.exception.BrandErrorCode;
 

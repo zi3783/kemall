@@ -1,9 +1,9 @@
-package com.kemall.common.security.model;
+package com.kemall.common.security.context;
 
 import java.util.Optional;
 
 /**
- * 请求级用户上下文。
+ * 请求级用户上下文（ThreadLocal，入口无关：HTTP / Dubbo Provider 均可写入）。
  */
 public final class UserContext {
 

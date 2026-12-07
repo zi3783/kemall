@@ -1,6 +1,6 @@
 package com.kemall.iam.permission.application.support;
 
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 import com.kemall.iam.api.enums.WorkspaceType;
 import com.kemall.iam.auth.domain.model.AuthSession;
 import com.kemall.iam.permission.domain.model.PermissionScope;

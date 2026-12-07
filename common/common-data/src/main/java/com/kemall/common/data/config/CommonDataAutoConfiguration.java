@@ -9,7 +9,7 @@ import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerIntercept
 import com.kemall.common.contract.error.BusinessException;
 import com.kemall.common.contract.error.ErrorCodes;
 import com.kemall.common.data.handler.CommonMetaObjectHandler;
-import com.kemall.common.security.model.UserContext;
+import com.kemall.common.security.context.UserContext;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.LongValue;
 import org.springframework.boot.autoconfigure.AutoConfiguration;

@@ -1,6 +1,6 @@
-package com.kemall.common.security.auth;
+package com.kemall.common.security.context;
 
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.authority.LazyAuthoritySet;
 
 import java.util.Collection;
 
@@ -10,8 +10,9 @@ import org.springframework.security.core.GrantedAuthority;
 /**
  * 已认证登录主体：principal 为 {@link LoginUser}，authorities 为 {@link LazyAuthoritySet}（懒加载）。
  * <p>
- * 过滤器验签通过后构造，标记为已认证；{@code anyRequest().authenticated()} 即放行，
- * 权限集合仅在 {@code @PreAuthorize} 评估时触发加载。
+ * 由各入口（HTTP 过滤器 / Dubbo Provider 过滤器）经 {@code SecurityContextInstaller} 构造；
+ * {@code credentials} 携带原始 accessToken，供下游 RPC 调用时透传（{@code KemallRpcHeaders.ACCESS_TOKEN}）。
+ * {@code anyRequest().authenticated()} 即放行，权限集合仅在 {@code @PreAuthorize} 评估时触发加载。
  */
 public class KemallAuthentication extends AbstractAuthenticationToken {
 
@@ -19,12 +20,16 @@ public class KemallAuthentication extends AbstractAuthenticationToken {
 
     private final LoginUser principal;
 
+    /** 原始 accessToken，供 RPC 链路透传；无凭据来源时为 null */
+    private final String rawToken;
+
     private final Collection<GrantedAuthority> authorities;
 
-    public KemallAuthentication(LoginUser principal, LazyAuthoritySet authorities) {
+    public KemallAuthentication(LoginUser principal, LazyAuthoritySet authorities, String rawToken) {
         super(null);
         this.authorities = authorities;
         this.principal = principal;
+        this.rawToken = rawToken;
         setAuthenticated(true);
     }
 
@@ -35,7 +40,7 @@ public class KemallAuthentication extends AbstractAuthenticationToken {
 
     @Override
     public Object getCredentials() {
-        return null;
+        return rawToken;
     }
 
     public LoginUser getLoginUser() {

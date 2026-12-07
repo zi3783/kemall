@@ -2,8 +2,8 @@ package com.kemall.iam.auth.application.support;
 
 import com.kemall.common.contract.error.BusinessException;
 import com.kemall.common.contract.error.ErrorCodes;
-import com.kemall.common.security.model.LoginUser;
-import com.kemall.common.security.model.UserContext;
+import com.kemall.common.security.context.LoginUser;
+import com.kemall.common.security.context.UserContext;
 
 /**
  * 安全上下文便捷工具：应用服务层从 {@link UserContext} 取当前登录主体。

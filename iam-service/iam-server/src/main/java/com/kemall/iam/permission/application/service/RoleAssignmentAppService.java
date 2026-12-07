@@ -2,7 +2,7 @@ package com.kemall.iam.permission.application.service;
 
 import com.kemall.iam.api.dto.permission.MemberRoleAssignRequest;
 import com.kemall.iam.api.enums.WorkspaceType;
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 import com.kemall.iam.permission.application.port.PermissionCache;
 import com.kemall.iam.permission.application.support.PermissionScopeFactory;
 import com.kemall.iam.permission.domain.exception.PermissionAccessException;

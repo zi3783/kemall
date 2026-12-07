@@ -1,6 +1,6 @@
 package com.kemall.product.spu.application.support;
 
-import com.kemall.common.security.model.WorkspaceContexts;
+import com.kemall.common.security.context.WorkspaceContexts;
 import com.kemall.product.spu.domain.exception.SpuBusinessException;
 import com.kemall.product.spu.domain.exception.SpuErrorCode;
 

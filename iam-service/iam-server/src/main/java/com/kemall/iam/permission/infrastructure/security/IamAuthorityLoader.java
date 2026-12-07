@@ -1,7 +1,7 @@
 package com.kemall.iam.permission.infrastructure.security;
 
 import com.kemall.common.security.authority.AuthorityLoader;
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 import com.kemall.iam.permission.application.service.PermissionAppService;
 import com.kemall.iam.permission.application.support.PermissionScopeFactory;
 import com.kemall.iam.permission.domain.model.PermissionScope;

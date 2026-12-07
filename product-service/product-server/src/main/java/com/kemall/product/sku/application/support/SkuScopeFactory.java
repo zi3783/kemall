@@ -1,6 +1,6 @@
 package com.kemall.product.sku.application.support;
 
-import com.kemall.common.security.model.WorkspaceContexts;
+import com.kemall.common.security.context.WorkspaceContexts;
 import com.kemall.product.sku.domain.exception.SkuBusinessException;
 import com.kemall.product.sku.domain.exception.SkuErrorCode;
 

@@ -1,4 +1,4 @@
-package com.kemall.common.security.jwt;
+package com.kemall.common.security.token;
 
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;

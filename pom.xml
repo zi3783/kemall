@@ -41,7 +41,7 @@
         <redisson.version>4.5.0</redisson.version>
         <seata.version>2.5.0</seata.version>
         <knife4j.version>4.5.0</knife4j.version>
-        <dubbo.version>3.2.7</dubbo.version>
+        <dubbo.version>3.3.6</dubbo.version>
         <org.mapstruct.version>1.6.3</org.mapstruct.version>
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
         <xxl-job.version>3.1.1</xxl-job.version>
@@ -134,7 +134,9 @@
                 <artifactId>seata-spring-boot-starter</artifactId>
                 <version>${seata.version}</version>
             </dependency>
-            <!--dubbo-->
+            <!--dubbo：仅做版本号管理；不 import dubbo-bom——3.3.x 的 BOM 额外托管 spring-web 5.3.x / lombok，
+                会覆盖 spring-boot-starter-parent 的版本管理导致业务模块编译降级。使用方显式引用 ${dubbo.version} -->
+            <!--
             <dependency>
                 <groupId>org.apache.dubbo</groupId>
                 <artifactId>dubbo-bom</artifactId>
@@ -142,6 +144,7 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            -->
             <!--mapstruct-->
             <dependency>
                 <groupId>org.mapstruct</groupId>

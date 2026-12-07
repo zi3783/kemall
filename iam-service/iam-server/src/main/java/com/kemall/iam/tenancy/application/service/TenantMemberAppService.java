@@ -4,7 +4,7 @@ import com.kemall.common.contract.result.PageResult;
 import com.kemall.iam.api.dto.tenancy.AddTenantMemberRequest;
 import com.kemall.iam.api.dto.tenancy.TenantMemberInfo;
 import com.kemall.iam.api.enums.MemberType;
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 import com.kemall.iam.tenancy.application.support.AfterCommitExecutor;
 import com.kemall.iam.tenancy.application.support.PageParams;
 import com.kemall.iam.tenancy.domain.exception.ShopNotFoundException;

@@ -47,5 +47,13 @@
             <groupId>io.jsonwebtoken</groupId>
             <artifactId>jjwt-jackson</artifactId>
         </dependency>
+        <!-- Dubbo RPC 入口过滤器（编译期；运行时由业务模块引入 dubbo-spring-boot-starter）
+             显式版本：根 pom 不 import dubbo-bom（其 3.3.x 托管的第三方版本会污染 Spring Boot 版本管理） -->
+        <dependency>
+            <groupId>org.apache.dubbo</groupId>
+            <artifactId>dubbo</artifactId>
+            <version>${dubbo.version}</version>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 </project>

@@ -7,7 +7,7 @@ import com.kemall.cart.cart.application.service.CartAppService;
 import com.kemall.common.contract.error.BusinessException;
 import com.kemall.common.contract.error.ErrorCodes;
 import com.kemall.common.contract.result.Result;
-import com.kemall.common.security.model.UserContext;
+import com.kemall.common.security.context.UserContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;

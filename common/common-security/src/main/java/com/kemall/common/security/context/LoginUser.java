@@ -1,4 +1,4 @@
-package com.kemall.common.security.model;
+package com.kemall.common.security.context;
 
 import lombok.Builder;
 import lombok.Data;

@@ -1,4 +1,4 @@
-package com.kemall.common.security.config;
+package com.kemall.common.security.method;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
@@ -9,5 +9,5 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 @EnableMethodSecurity
 @ConditionalOnProperty(prefix = "kemall.security", name = "method-security.enabled",
         havingValue = "true", matchIfMissing = true)
-public class CommonMethodSecurityConfiguration {
+public class MethodSecurityConfiguration {
 }

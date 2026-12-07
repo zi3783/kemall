@@ -1,4 +1,4 @@
-package com.kemall.common.security.model;
+package com.kemall.common.security.context;
 
 import com.kemall.common.contract.error.BusinessException;
 import com.kemall.common.contract.error.ErrorCodes;

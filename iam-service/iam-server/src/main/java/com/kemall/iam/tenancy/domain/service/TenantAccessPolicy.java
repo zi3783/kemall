@@ -1,6 +1,6 @@
 package com.kemall.iam.tenancy.domain.service;
 
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 import com.kemall.iam.tenancy.domain.exception.TenancyBusinessException;
 import com.kemall.iam.tenancy.domain.exception.TenancyErrorCode;
 import org.springframework.stereotype.Component;

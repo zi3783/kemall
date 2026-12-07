@@ -1,7 +1,7 @@
 package com.kemall.product.media.application.support;
 
-import com.kemall.common.security.model.LoginUser;
-import com.kemall.common.security.model.UserContext;
+import com.kemall.common.security.context.LoginUser;
+import com.kemall.common.security.context.UserContext;
 import com.kemall.product.media.domain.exception.MediaBusinessException;
 import com.kemall.product.media.domain.exception.MediaErrorCode;
 

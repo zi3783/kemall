@@ -5,7 +5,7 @@ import com.kemall.iam.api.dto.permission.RoleInfo;
 import com.kemall.iam.api.dto.platform.CreatePlatformMemberRequest;
 import com.kemall.iam.api.dto.platform.PlatformMemberInfo;
 import com.kemall.iam.api.enums.RoleScopeType;
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 import com.kemall.iam.permission.domain.repository.RoleAssignmentRepository;
 import com.kemall.iam.platform.domain.exception.PlatformBusinessException;
 import com.kemall.iam.platform.domain.exception.PlatformErrorCode;

@@ -1,4 +1,4 @@
-package com.kemall.common.security.config;
+package com.kemall.common.security.http;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kemall.common.contract.error.ErrorCodes;

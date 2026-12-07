@@ -2,8 +2,8 @@ package com.kemall.product.query.application.service;
 
 import com.kemall.common.contract.result.PageQuery;
 import com.kemall.common.contract.result.PageResult;
-import com.kemall.common.security.model.LoginUser;
-import com.kemall.common.security.model.UserContext;
+import com.kemall.common.security.context.LoginUser;
+import com.kemall.common.security.context.UserContext;
 import com.kemall.product.api.dto.query.PlatformSpuDetailInfo;
 import com.kemall.product.api.dto.query.PlatformSpuInfo;
 import com.kemall.product.api.dto.spu.SpuInfo;

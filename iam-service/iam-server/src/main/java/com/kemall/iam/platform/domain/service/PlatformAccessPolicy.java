@@ -1,6 +1,6 @@
 package com.kemall.iam.platform.domain.service;
 
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 import com.kemall.iam.platform.domain.exception.PlatformBusinessException;
 import com.kemall.iam.platform.domain.exception.PlatformErrorCode;
 import org.springframework.stereotype.Component;

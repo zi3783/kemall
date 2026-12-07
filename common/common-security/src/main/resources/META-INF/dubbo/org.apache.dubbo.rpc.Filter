@@ -1,0 +1,2 @@
+kemallTokenPropagation=com.kemall.common.security.rpc.TokenPropagationFilter
+kemallTokenAuthentication=com.kemall.common.security.rpc.TokenAuthenticationFilter

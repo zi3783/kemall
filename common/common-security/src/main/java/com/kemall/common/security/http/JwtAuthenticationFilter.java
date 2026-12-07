@@ -1,16 +1,12 @@
-package com.kemall.common.security.filter;
+package com.kemall.common.security.http;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kemall.common.contract.constant.HeaderNames;
 import com.kemall.common.contract.error.BusinessException;
 import com.kemall.common.contract.error.ErrorCodes;
 import com.kemall.common.contract.result.Result;
-import com.kemall.common.security.auth.KemallAuthentication;
-import com.kemall.common.security.auth.LazyAuthoritySet;
-import com.kemall.common.security.authority.AuthorityLoader;
-import com.kemall.common.security.jwt.JwtTokenVerifier;
-import com.kemall.common.security.model.LoginUser;
-import com.kemall.common.security.model.UserContext;
+import com.kemall.common.security.install.SecurityContextInstaller;
+import com.kemall.common.security.token.JwtTokenVerifier;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -18,7 +14,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -26,23 +21,24 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * 微服务第二重 JWT 认证过滤器（运行于 SecurityFilterChain 内）。
+ * 微服务第二重 JWT 认证过滤器（运行于 SecurityFilterChain 内，HTTP 入口）。
  * <p>
- * 职责：验签 → 交叉校验 X-User-Id 头 → 写入 SecurityContext（懒加载权限）与 UserContext。
+ * 职责：验签 → 交叉校验 X-User-Id 头 → 经 {@link SecurityContextInstaller} 安装上下文。
+ * credentials 携带原始 accessToken，供 Dubbo Consumer 过滤器向下游透传。
  * 不做会话撤销校验（由网关负责）；权限集合仅在 @PreAuthorize 评估时触发加载。
  */
 @Slf4j
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenVerifier jwtTokenVerifier;
-    private final AuthorityLoader authorityLoader;
+    private final SecurityContextInstaller securityContextInstaller;
     private final ObjectMapper objectMapper;
 
     public JwtAuthenticationFilter(JwtTokenVerifier jwtTokenVerifier,
-                                   AuthorityLoader authorityLoader,
+                                   SecurityContextInstaller securityContextInstaller,
                                    ObjectMapper objectMapper) {
         this.jwtTokenVerifier = jwtTokenVerifier;
-        this.authorityLoader = authorityLoader;
+        this.securityContextInstaller = securityContextInstaller;
         this.objectMapper = objectMapper;
     }
 
@@ -53,7 +49,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(authorization) && authorization.startsWith("Bearer ")) {
             String token = authorization.substring(7);
             try {
-                LoginUser user = jwtTokenVerifier.verifyAccessToken(token);
+                var user = jwtTokenVerifier.verifyAccessToken(token);
 
                 String headerUserId = request.getHeader(HeaderNames.USER_ID);
                 if (StringUtils.hasText(headerUserId)
@@ -64,10 +60,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     return;
                 }
 
-                KemallAuthentication authentication =
-                        new KemallAuthentication(user, new LazyAuthoritySet(authorityLoader, user));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-                UserContext.set(user);
+                securityContextInstaller.install(user, token);
             } catch (BusinessException | JwtException | IllegalArgumentException e) {
                 log.warn("[SEC] 第二重 JWT 认证失败: {}", e.getMessage());
                 writeUnauthorized(response);
@@ -77,8 +70,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             filterChain.doFilter(request, response);
         } finally {
-            SecurityContextHolder.clearContext();
-            UserContext.clear();
+            securityContextInstaller.clear();
         }
     }
 

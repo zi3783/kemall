@@ -1,7 +1,7 @@
 package com.kemall.iam.workspace.application.service;
 
-import com.kemall.common.security.auth.LazyAuthoritySet;
-import com.kemall.common.security.model.UserContext;
+import com.kemall.common.security.authority.LazyAuthoritySet;
+import com.kemall.common.security.context.UserContext;
 import com.kemall.iam.api.dto.auth.TokenInfo;
 import com.kemall.iam.api.dto.workspace.SwitchWorkspaceRequest;
 import com.kemall.iam.api.dto.workspace.SwitchWorkspaceResponse;

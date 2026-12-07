@@ -1,1 +1,1 @@
-com.kemall.common.security.config.CommonSecurityAutoConfiguration
+com.kemall.common.security.KemallSecurityAutoConfiguration

@@ -2,7 +2,7 @@ package com.kemall.common.security.authority;
 
 import com.kemall.common.contract.constant.PermissionCacheKeys;
 import com.kemall.common.contract.support.PermissionCacheKeyBuilder;
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;

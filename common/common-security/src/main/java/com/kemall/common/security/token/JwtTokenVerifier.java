@@ -1,16 +1,16 @@
-package com.kemall.common.security.jwt;
+package com.kemall.common.security.token;
 
 import com.kemall.common.contract.constant.TokenClaimNames;
 import com.kemall.common.contract.error.BusinessException;
 import com.kemall.common.contract.error.ErrorCodes;
 import com.kemall.common.contract.jwt.JwtClaims;
 import com.kemall.common.contract.jwt.JwtClaimsParser;
-import com.kemall.common.security.model.LoginUser;
+import com.kemall.common.security.context.LoginUser;
 
 /**
  * JWT 验签门面：底层委托公共原语 {@link JwtClaimsParser}（三方唯一真源）。
  * <p>
- * {@link #verifyAccessToken} 强制校验 access 用途，供业务过滤器使用；
+ * {@link #verifyAccessToken} 强制校验 access 用途，供 HTTP / RPC 入口过滤器使用；
  * {@link #parseAny} 不校验用途，签发方的 refresh 流程可复用。
  */
 public class JwtTokenVerifier {
