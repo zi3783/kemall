@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -53,6 +54,16 @@ public class SkuRepositoryImpl implements SkuRepository {
                         .eq(ProductSkuPO::getShopId, shopId)
                         .eq(ProductSkuPO::getSpuId, spuId)))
                 .map(this::toDomain);
+    }
+
+    @Override
+    public List<Sku> findByIdsGlobal(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return skuMapper.selectBatchIds(ids).stream()
+                .map(this::toDomain)
+                .toList();
     }
 
     @Override

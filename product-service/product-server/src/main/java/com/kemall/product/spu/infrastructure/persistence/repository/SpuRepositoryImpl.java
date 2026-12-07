@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,6 +38,16 @@ public class SpuRepositoryImpl implements SpuRepository {
     @Override
     public Optional<ProductSpu> findByIdGlobal(Long id) {
         return Optional.ofNullable(spuMapper.selectById(id)).map(this::toDomain);
+    }
+
+    @Override
+    public List<ProductSpu> findByIdsGlobal(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return spuMapper.selectBatchIds(ids).stream()
+                .map(this::toDomain)
+                .toList();
     }
 
     @Override

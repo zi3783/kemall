@@ -24,4 +24,11 @@ public interface CartRepository {
 
     /** 更新购物车状态/版本，按 version 做乐观锁。 */
     void update(Cart cart);
+
+    /**
+     * 仅递增购物车版本号（供 CartValidation 等子域在明细回写后 bump）。
+     *
+     * @return 受影响行数；0 表示购物车不存在或乐观锁冲突
+     */
+    int incrementVersion(long cartId);
 }
