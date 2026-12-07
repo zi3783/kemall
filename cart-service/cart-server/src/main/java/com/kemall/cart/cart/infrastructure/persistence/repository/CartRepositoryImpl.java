@@ -76,6 +76,14 @@ public class CartRepositoryImpl implements CartRepository {
         cart.setUpdatedAt(now);
     }
 
+    @Override
+    public int incrementVersion(long cartId) {
+        return cartMapper.update(null, Wrappers.<CartPO>lambdaUpdate()
+                .eq(CartPO::getId, cartId)
+                .setSql("version = version + 1")
+                .set(CartPO::getUpdatedAt, LocalDateTime.now()));
+    }
+
     private Cart toDomain(CartPO po) {
         return Cart.builder()
                 .id(po.getId())

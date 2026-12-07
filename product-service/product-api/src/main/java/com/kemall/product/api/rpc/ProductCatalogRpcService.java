@@ -15,7 +15,8 @@ public interface ProductCatalogRpcService {
      *
      * <p>已删除或不存在的 SKU 不出现在返回结果中；调用方据此判定失效。</p>
      *
-     * @param skuIds SKU ID 集合，建议单次不超过 200
+     * @param skuIds SKU ID 集合
+     * @throws IllegalArgumentException skuIds 数量超过 200
      */
     List<ProductSkuSnapshotRpcInfo> batchGetSkuSnapshots(List<Long> skuIds);
 }

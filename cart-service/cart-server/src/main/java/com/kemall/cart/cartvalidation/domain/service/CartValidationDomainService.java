@@ -9,11 +9,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import org.springframework.stereotype.Service;
+
 /**
  * 购物车商品有效性校验规则内核。
  *
  * <p>纯领域逻辑，不依赖 RPC、数据库或 Spring；输入商品快照，输出每项校验结果。</p>
  */
+@Service
 public class CartValidationDomainService {
 
     private static final int SKU_ENABLED = 1;

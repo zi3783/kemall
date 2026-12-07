@@ -16,6 +16,9 @@ public interface SpuRepository {
     /** 平台视角按 ID 查询（不限租户/店铺）。 */
     Optional<ProductSpu> findByIdGlobal(Long id);
 
+    /** 平台视角按 ID 批量查询（不限租户/店铺，已删除的自动排除）。 */
+    List<ProductSpu> findByIdsGlobal(Collection<Long> ids);
+
     List<ProductSpu> findPage(SpuQueryCriteria criteria, long offset, int size);
 
     long count(SpuQueryCriteria criteria);

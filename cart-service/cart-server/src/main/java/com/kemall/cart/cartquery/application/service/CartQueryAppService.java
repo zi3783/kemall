@@ -9,6 +9,7 @@ import com.kemall.cart.cart.domain.model.CartScope;
 import com.kemall.cart.cart.domain.repository.CartRepository;
 import com.kemall.cart.cartquery.infrastructure.persistence.entity.CartItemViewPO;
 import com.kemall.cart.cartquery.infrastructure.persistence.mapper.CartQueryMapper;
+import com.kemall.cart.cartvalidation.application.service.CartValidationAppService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,14 +36,17 @@ public class CartQueryAppService {
 
     private final CartQueryMapper cartQueryMapper;
 
+    private final CartValidationAppService cartValidationAppService;
+
     /** 单店铺购物车详情。 */
-    @Transactional(readOnly = true)
     public CartDetailInfo detail(long userId, Long tenantId, Long shopId, String currency) {
         CartScope scope = CartScope.of(userId, tenantId, shopId, currency);
         Cart cart = cartRepository.find(scope).orElse(null);
         if (cart == null) {
             return emptyDetail(scope);
         }
+        // M5.8: 每次查询前触发实时校验 —— 拉最新 valid_status + price_snapshot
+        cartValidationAppService.revalidateCartItems(cart.getId());
         List<CartItemViewPO> views = cartQueryMapper.selectByScope(
                 userId, scope.tenantId(), scope.shopId(), scope.currency());
         return assemble(cart.getId(), cart.getCartNo(), scope.tenantId(), scope.shopId(), scope.currency(),

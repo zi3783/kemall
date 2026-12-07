@@ -2,6 +2,7 @@ package com.kemall.product.sku.domain.repository;
 
 import com.kemall.product.sku.domain.model.Sku;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,6 +24,9 @@ public interface SkuRepository {
     boolean existsByCode(long tenantId, long shopId, String skuCode, Long excludeId);
 
     long countByBarcode(long tenantId, long shopId, String barcode, Long excludeId);
+
+    /** 平台视角按 ID 批量查询（不限租户/店铺，已删除的自动排除）。 */
+    List<Sku> findByIdsGlobal(Collection<Long> ids);
 
     void insert(Sku sku);
 

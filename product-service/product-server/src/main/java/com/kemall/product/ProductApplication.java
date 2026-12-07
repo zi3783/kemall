@@ -1,6 +1,8 @@
 package com.kemall.product;
 
 import lombok.extern.slf4j.Slf4j;
+
+import org.apache.dubbo.config.spring.context.annotation.EnableDubbo;
 import org.apache.ibatis.annotations.Mapper;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
@@ -18,6 +20,7 @@ import java.net.InetAddress;
  */
 @Slf4j
 @SpringBootApplication
+@EnableDubbo
 @MapperScan(basePackages = "com.kemall.product", annotationClass = Mapper.class)
 public class ProductApplication {
 

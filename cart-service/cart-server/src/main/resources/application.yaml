@@ -39,6 +39,28 @@ spring:
           max-idle: 16
           min-idle: 4
 
+# Dubbo RPC Consumer（调用 product-server 的商品目录快照）
+dubbo:
+  application:
+    name: cart-service
+  registry:
+    address: nacos://${ke.addr:127.0.0.1}:8848
+  protocol:
+    name: dubbo
+    port: -1                 # Consumer 侧不需要暴露 Dubbo 端口
+    threadpool: virtual      # 3.3.6 原生虚拟线程池
+
+  # 禁用 Dubbo 内置 spring-security filter：自研 TokenPropagationFilter + TokenAuthenticationFilter
+  # 已实现 rawToken 透传；内置 filter 会序列化整个 SecurityContext(KemallAuthentication)，
+  # Provider 侧反序列化时 KemallAuthentication 不在 Jackson allowlist 会抛异常。
+  provider:
+    filter: -authenticationResolver,-authenticationExceptionTranslator
+  consumer:
+    filter: -authenticationPrepare,-contextHolderParametersSelectedTransfer
+
+
+
+
 kemall:
   security:
     # 复用 common-security 的 JWT 过滤器与默认 SecurityFilterChain

@@ -44,6 +44,18 @@
             <groupId>com.alibaba.cloud</groupId>
             <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
         </dependency>
+        <!-- Dubbo RPC Provider：暴露商品目录快照查询接口 -->
+        <!-- 显式版本：根 pom 不 import dubbo-bom（其 3.3.x 托管的第三方版本会污染 Spring Boot 版本管理） -->
+        <dependency>
+            <groupId>org.apache.dubbo</groupId>
+            <artifactId>dubbo-spring-boot-starter</artifactId>
+            <version>${dubbo.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.dubbo</groupId>
+            <artifactId>dubbo-nacos-spring-boot-starter</artifactId>
+            <version>${dubbo.version}</version>
+        </dependency>
     </dependencies>
 
     <build>

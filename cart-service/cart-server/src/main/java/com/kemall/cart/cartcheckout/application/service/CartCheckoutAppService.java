@@ -9,6 +9,7 @@ import com.kemall.cart.api.dto.cartquery.CartItemDetailInfo;
 import com.kemall.cart.cartcheckout.domain.exception.CartCheckoutBusinessException;
 import com.kemall.cart.cartcheckout.domain.exception.CartCheckoutErrorCode;
 import com.kemall.cart.cartquery.application.service.CartQueryAppService;
+import com.kemall.cart.cartvalidation.application.service.CartValidationAppService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,10 +32,20 @@ public class CartCheckoutAppService {
 
     private final CartQueryAppService cartQueryAppService;
 
+    private final CartValidationAppService cartValidationAppService;
+
     @Transactional(readOnly = true)
     public CheckoutPreviewInfo preview(long userId, CheckoutPreviewRequest request) {
         CheckoutPreviewRequest safeRequest = request == null ? new CheckoutPreviewRequest() : request;
         List<CartDetailInfo> details = resolveDetails(userId, safeRequest);
+
+        // M7.3 + M7.4: 对每个 cart 实时重校验 —— valid_status + price_snapshot 已是最新
+        for (CartDetailInfo d : details) {
+            if (d.getCartId() != null) {
+                cartValidationAppService.revalidateCartItems(d.getCartId());
+            }
+        }
+
         List<CheckoutLineInfo> invalidItems = new ArrayList<>();
         List<CheckoutGroupInfo> groups = new ArrayList<>();
         boolean hasSelected = false;
