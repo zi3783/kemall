@@ -171,5 +171,6 @@ java -jar iam-service/iam-server/target/iam-server-1.0-SNAPSHOT.jar --ke.addr=<h
 | [IAM 服务](iam/iam-service.md) | 认证、Token 签发、会话、用户、租户与权限模型 |
 | [消费者商品接口](product/product-consumer-api.md) | product-service 商品详情、SKU 列表与平台分类树（匿名） |
 | [搜索服务接口](search/search-api.md) | search-service 商品搜索与搜索补全（匿名） |
+| [购物车服务](cart/cart-service.md) | cart-service 领域模型、8 个接口、结算预览、测试账户与数据准备 |
 | [数据同步服务](sync/data-sync-service.md) | Canal → Kafka → ES 同步契约、索引结构、对账与全量重建 |
 | [网关](gateway/README.md) | 请求链路、鉴权细节、路由表、Nacos 与 locator、文档聚合、配置与排错 |

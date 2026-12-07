@@ -38,6 +38,13 @@ spring:
           filters:
             # 去掉 /api/search 后转发到 search-service 的 /v1/... 业务路径
             - StripPrefix=2
+        - id: cart-service
+          uri: lb://cart-service
+          predicates:
+            - Path=/api/cart/**
+          filters:
+            # 去掉 /api/cart 后转发到 cart-service 的 /v1/... 业务路径
+            - StripPrefix=2
   data:
     redis:
       host: ${ke.addr:127.0.0.1}
