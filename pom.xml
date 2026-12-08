@@ -16,6 +16,7 @@
         <module>data-sync-service</module>
         <module>search-service</module>
         <module>cart-service</module>
+        <module>inventory-service</module>
     </modules>
 
     <parent>
