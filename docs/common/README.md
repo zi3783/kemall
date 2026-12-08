@@ -100,7 +100,7 @@ mvn -pl common/common-contract,common/common-security,common/common-web,common/c
 
 | 模块 | 注册的自动配置类 |
 | --- | --- |
-| `common-security` | `com.kemall.common.security.config.CommonSecurityAutoConfiguration`（同时 `@Import(CommonMethodSecurityConfiguration.class)`） |
+| `common-security` | `com.kemall.common.security.KemallSecurityAutoConfiguration`（`@Import` 方法级 / HTTP / RPC 三个入口配置） |
 | `common-web` | `com.kemall.common.web.config.CommonWebAutoConfiguration`、`JacksonAutoConfiguration`、`OpenApiAutoConfiguration` |
 | `common-data` | `com.kemall.common.data.config.CommonDataAutoConfiguration` |
 
@@ -158,7 +158,7 @@ Long userId = UserContext.currentUserId();
 
 ### 3.4 接入自检
 
-1. 启动日志中能看到 `CommonSecurityAutoConfiguration` 生效；未自定义 `SecurityFilterChain` 时默认链生效。
+1. 启动日志中能看到 `KemallSecurityAutoConfiguration` 生效；未自定义 `SecurityFilterChain` 时默认链生效。
 2. 不带 token 访问非白名单接口返回 401 且响应体为 `Result` JSON。
 3. 带合法 access token 访问 `@PreAuthorize` 接口，权限码可从 Redis 读到，否则返回 403。
 4. `/v3/api-docs` 可访问（开发期），`knife4j` 文档可打开。

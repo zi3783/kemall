@@ -5,7 +5,7 @@
 - 服务：`product-service`（直连端口 `8083`）
 - 网关前缀：`/api/product`，`StripPrefix=2`
 - 鉴权：匿名访问，网关与服务端均已加入白名单（`/api/product/v1/products/**`、`/v1/products/**`）
-- 关联文档：[搜索服务接口](../search/search-api.md) · [数据同步服务](../sync/data-sync-service.md)
+- 关联文档：[商品内部 RPC 契约](./product-rpc-api.md) · [搜索服务接口](../search/search-api.md) · [数据同步服务](../sync/data-sync-service.md)
 
 ## 1. 统一约定
 

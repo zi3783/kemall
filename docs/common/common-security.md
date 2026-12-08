@@ -6,7 +6,7 @@
 
 - 依赖 `common-contract`（`JwtClaimsParser`、`Result`、`ErrorCodes`）与 `spring-boot-starter-web`、`spring-boot-starter-security`、`spring-boot-starter-data-redis`。
 - 属于 Servlet 栈，**不能**用于 Spring Cloud Gateway（WebFlux）。网关只用 `common-contract` 的验签原语。
-- 自动配置入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 中声明 `com.kemall.common.security.config.CommonSecurityAutoConfiguration`，该配置再 `@Import(CommonMethodSecurityConfiguration.class)`。
+- 自动配置入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 声明 `com.kemall.common.security.KemallSecurityAutoConfiguration`。模块已按"入口无关内核 + HTTP 入口 + RPC 入口"重组，代码分布于 `context` / `authority` / `token` / `install` / `http` / `rpc` / `method` 子包。
 
 ## 1. 双道校验整体链路
 
@@ -47,23 +47,27 @@ sequenceDiagram
 
 | 类 | 包 | 职责 |
 | --- | --- | --- |
-| `JwtSecurityProperties` | `jwt` | JWT 配置绑定 |
-| `CommonSecurityProperties` | `config` | 公共安全开关与白名单 |
-| `JwtClaimsParser` | `common-contract` | 纯验签原语 |
-| `JwtTokenVerifier` | `jwt` | 验签门面，强制 access 用途 |
-| `JwtAuthenticationFilter` | `filter` | 第二重认证过滤器 |
-| `CommonSecurityAutoConfiguration` | `config` | 自动装配入口 |
-| `CommonMethodSecurityConfiguration` | `config` | `@EnableMethodSecurity` 开关 |
-| `KemallAuthentication` | `auth` | 已认证主体 |
-| `LazyAuthoritySet` | `auth` | 懒加载权限集合 |
-| `AuthorityLoader` | `authority` | 权限加载 SPI |
-| `RedisAuthorityLoader` | `authority` | 默认 Redis 实现 |
-| `NoopAuthorityLoader` | `authority` | 兜底空实现 |
-| `LoginUser` | `model` | 登录用户模型 |
-| `UserContext` | `model` | ThreadLocal 用户上下文 |
-| `KemallAuthenticationEntryPoint` | `config` | 401 输出 |
-| `KemallAccessDeniedHandler` | `config` | 403 输出 |
-| `DesensitizeUtils` | `util` | 手机号/邮箱/姓名脱敏工具（静态方法，无 Spring 依赖） |
+| `KemallSecurityAutoConfiguration` | 根 `com.kemall.common.security` | 自动装配入口 |
+| `MethodSecurityConfiguration` | `method` | `@EnableMethodSecurity` 开关 |
+| `JwtSecurityProperties` | `token` | JWT 配置绑定 |
+| `JwtTokenVerifier` | `token` | 验签门面，强制 access 用途 |
+| `JwtClaimsParser` | `common-contract` | 纯验签原语（三方共用：IAM / 网关 / 本模块） |
+| `SecurityContextInstaller` | `install` | 入口无关的上下文安装 / 卸载（HTTP 与 RPC 共用） |
+| `LoginUser` / `UserContext` / `ShopScope` / `WorkspaceContexts` | `context` | 登录用户模型、ThreadLocal 上下文、店铺作用域 |
+| `KemallAuthentication` | `context` | 已认证主体（credentials = rawToken） |
+| `AuthorityLoader` / `RedisAuthorityLoader` / `NoopAuthorityLoader` / `LazyAuthoritySet` | `authority` | 权限加载 SPI 与懒加载权限集合 |
+| `JwtAuthenticationFilter` | `http` | HTTP 第二重认证过滤器 |
+| `HttpSecurityProperties` | `http` | HTTP 安全开关与白名单 |
+| `HttpSecurityConfiguration` | `http` | 默认 `SecurityFilterChain` |
+| `KemallAuthenticationEntryPoint` / `KemallAccessDeniedHandler` | `http` | 401 / 403 输出 |
+| `RpcSecurityProperties` | `rpc` | RPC 入口开关（前缀 `kemall.security.rpc`） |
+| `KemallRpcHeaders` | `rpc` | Dubbo attachment key 约定 |
+| `RpcSecurityBridge` | `rpc` | Dubbo SPI 过滤器 ↔ Spring bean 的静态桥 |
+| `TokenPropagationFilter` | `rpc` | Consumer 侧透传 accessToken |
+| `TokenAuthenticationFilter` | `rpc` | Provider 侧解析 token 重建安全上下文 |
+| `RpcSecurityConfiguration` | `rpc` | 绑定 / 解绑桥（`@ConditionalOnClass(RpcContext)`） |
+
+RPC 入口的完整说明见文末[第 17 节](#17-dubbo-rpc-入口安全rpc-子包)。
 
 ## 3. JwtSecurityProperties
 
@@ -90,9 +94,9 @@ kemall:
       refresh-expiration: 604800
 ```
 
-## 4. CommonSecurityProperties
+## 4. HttpSecurityProperties
 
-前缀 `kemall.security`。
+前缀 `kemall.security`（HTTP 入口开关与白名单）。
 
 | 字段 | 类型 | 默认值 | 对应配置键 | 作用 |
 | --- | --- | --- | --- | --- |
@@ -100,7 +104,7 @@ kemall:
 | `methodSecurityEnabled` | `boolean` | `true` | `kemall.security.method-security.enabled` | 是否启用 `@EnableMethodSecurity` |
 | `whiteList` | `List<String>` | 空 `ArrayList` | `kemall.security.white-list` | 放行路径，Ant 风格 |
 
-`methodSecurityEnabled` 字段本身未在代码中显式读取，真正的开关是 `CommonMethodSecurityConfiguration` 上的 `@ConditionalOnProperty(prefix = "kemall.security", name = "method-security.enabled")`；两者绑定同一配置键。
+`methodSecurityEnabled` 字段本身未在代码中显式读取，真正的开关是 `MethodSecurityConfiguration` 上的 `@ConditionalOnProperty(prefix = "kemall.security", name = "method-security.enabled")`；两者绑定同一配置键。
 
 ## 5. JwtTokenVerifier
 
@@ -147,9 +151,9 @@ public JwtClaims parseAny(String token);
 - 过滤器不会调用 `authorityLoader`，权限加载被推迟到 `@PreAuthorize` 求值。
 - 如果下游抛出异常，`finally` 仍会清理上下文。
 
-## 7. CommonSecurityAutoConfiguration
+## 7. KemallSecurityAutoConfiguration
 
-自动配置类，`@EnableConfigurationProperties({JwtSecurityProperties.class, CommonSecurityProperties.class})` 并 `@Import(CommonMethodSecurityConfiguration.class)`。
+自动配置类（`@AutoConfiguration`），`@EnableConfigurationProperties({JwtSecurityProperties, HttpSecurityProperties, RpcSecurityProperties})` 并 `@Import({MethodSecurityConfiguration, HttpSecurityConfiguration, RpcSecurityConfiguration})`。
 
 ### 7.1 Bean 清单与生效条件
 
@@ -159,20 +163,21 @@ public JwtClaims parseAny(String token);
 | `jwtTokenVerifier` | `JwtTokenVerifier` | `@ConditionalOnMissingBean` | 常驻 |
 | `redisAuthorityLoader` | `AuthorityLoader` | `@ConditionalOnClass(StringRedisTemplate.class)` + `@ConditionalOnMissingBean(AuthorityLoader.class)` | 默认 Redis 加载器 |
 | `noopAuthorityLoader` | `AuthorityLoader` | `@ConditionalOnMissingBean(AuthorityLoader.class)` | 无 Redis 时的兜底，保证注入不失败 |
-| `jwtAuthenticationFilter` | `JwtAuthenticationFilter` | 位于 `FilterConfiguration` 内 | 第二重认证过滤器 |
+| `securityContextInstaller` | `SecurityContextInstaller` | `@ConditionalOnMissingBean` | 入口无关的上下文安装器（HTTP 与 RPC 共用） |
+| `jwtAuthenticationFilter` | `JwtAuthenticationFilter` | 位于 `HttpSecurityConfiguration` 内 | 第二重认证过滤器 |
 | `jwtFilterRegistration` | `FilterRegistrationBean<JwtAuthenticationFilter>` | 同上 | `setEnabled(false)`，防止被 Servlet 容器重复注册 |
 | `kemallAuthenticationEntryPoint` | `KemallAuthenticationEntryPoint` | 同上 | 401 输出 |
 | `kemallAccessDeniedHandler` | `KemallAccessDeniedHandler` | 同上 | 403 输出 |
 | `commonSecurityFilterChain` | `SecurityFilterChain` | 同上 + `@ConditionalOnMissingBean` | 默认过滤链；服务自定义自己的链后整体退让 |
 
-`FilterConfiguration` 是静态内部 `@Configuration`，条件为：
+`HttpSecurityConfiguration` 是独立 `@Configuration`，类级条件为：
 
 ```java
 @ConditionalOnProperty(prefix = "kemall.security", name = "filter-enabled",
         havingValue = "true", matchIfMissing = true)
 ```
 
-即默认开启，`kemall.security.filter-enabled: false` 时以下 Bean 全部不创建：过滤器、注册器、401/403 处理器、默认过滤链。注意 `JwtClaimsParser`、`JwtTokenVerifier`、`AuthorityLoader` 仍然创建。
+即默认开启，`kemall.security.filter-enabled: false` 时以下 Bean 全部不创建：过滤器、注册器、401/403 处理器、默认过滤链。注意 `JwtClaimsParser`、`JwtTokenVerifier`、`AuthorityLoader`、`SecurityContextInstaller` 仍然创建（RPC 入口也依赖它们）。
 
 两个 `AuthorityLoader` Bean 都标了 `@ConditionalOnMissingBean(AuthorityLoader.class)`：应用里只要存在任意 `AuthorityLoader` Bean（例如 IAM 的 `IamAuthorityLoader`），默认的 Redis/Noop 实现都会退让；若同时存在多个实现，用 `@Primary` 指定注入给过滤器的那一个。
 
@@ -208,14 +213,14 @@ http.csrf(csrf -> csrf.disable())
 
 未配置 `cors()`；跨域请在网关或服务自身处理。安全检查表：默认链不覆盖 CORS、不允许匿名访问非白名单路径；如使用 actuator、上传等端点，需显式加入白名单。
 
-## 8. CommonMethodSecurityConfiguration
+## 8. MethodSecurityConfiguration
 
 ```java
 @Configuration
 @EnableMethodSecurity
 @ConditionalOnProperty(prefix = "kemall.security", name = "method-security.enabled",
         havingValue = "true", matchIfMissing = true)
-public class CommonMethodSecurityConfiguration {}
+public class MethodSecurityConfiguration {}
 ```
 
 - 默认开启方法级安全，`@PreAuthorize`、`@PostAuthorize` 等注解生效。
@@ -230,10 +235,11 @@ public class CommonMethodSecurityConfiguration {}
 
 | 成员 | 行为 |
 | --- | --- |
-| 构造 `KemallAuthentication(LoginUser, LazyAuthoritySet)` | 调用 `super(authorities)`，`setAuthenticated(true)` |
+| 构造 `KemallAuthentication(LoginUser, LazyAuthoritySet, String rawToken)` | 标记已认证；`rawToken` 作为 credentials 保存，供下游 RPC 透传 |
 | `getPrincipal()` | 返回 `LoginUser` |
-| `getCredentials()` | 恒为 `null` |
+| `getCredentials()` | 返回构造时传入的原始 accessToken；无凭据来源时为 `null` |
 | `getLoginUser()` | 返回 `LoginUser` |
+| `getAuthorities()` | 返回 `LazyAuthoritySet`（首次遍历才触发 Redis 加载） |
 
 因为构造时即标记已认证，`anyRequest().authenticated()` 在过滤器写入认证后直接放行。
 
@@ -243,7 +249,7 @@ public class CommonMethodSecurityConfiguration {}
 
 - `iterator()` 与 `size()` 都会先调用 `ensureLoaded()`。
 - 首次加载触发 `authorityLoader.loadAuthorities(user)`，把权限编码包装为 `SimpleGrantedAuthority` 放入 `LinkedHashSet`。
-- 加载结果与 `loaded` 标志用 `volatile` + `synchronized` 双检，同一请求内只加载一次。
+- 加载结果与 `loaded` 标志用 `volatile` + `ReentrantLock` 双重检查，同一请求内只加载一次。使用锁而非 `synchronized`：加载会阻塞 Redis I/O，JDK 21 的 `synchronized` 会钉住虚拟线程载体线程，`ReentrantLock` 不会。
 - 加载抛异常时打印 warn 并降级为空集合（fail-close），不中断请求。
 - 空编码、null 编码会被过滤。
 
@@ -453,7 +459,7 @@ public class IamAuthorityLoader implements AuthorityLoader {
 7. **虚拟线程**：`spring.threads.virtual.enabled=true` 下 ThreadLocal 仍按线程隔离，行为不变；但异步切换线程后上下文会丢失。
 8. **自定义过滤链**：服务若定义自己的 `SecurityFilterChain`，默认链退让。此时要么手动 `addFilterBefore` 加入 `JwtAuthenticationFilter`，要么设置 `kemall.security.filter-enabled: false` 并完全自建认证。
 9. **日志**：过滤器只记录 warn 级别失败信息，不打印 token 内容；自定义 `AuthorityLoader` 也不要记录权限码明细与 token。
-10. **脱敏**：需要输出手机号/邮箱/姓名时使用 `DesensitizeUtils.mobile/email/name`。
+10. **脱敏**：原 `DesensitizeUtils` 已从本模块移除；需要脱敏时请在业务服务内自行实现，或另建公共工具模块。
 
 ## 16. 排错表
 
@@ -474,7 +480,7 @@ public class IamAuthorityLoader implements AuthorityLoader {
 
 ## 工作空间作用域：WorkspaceContexts / ShopScope
 
-位置：`com.kemall.common.security.model.WorkspaceContexts`、`com.kemall.common.security.model.ShopScope`。
+位置：`com.kemall.common.security.context.WorkspaceContexts`、`com.kemall.common.security.context.ShopScope`。
 
 多租户 SaaS 下，大量接口都要求「必须处于某店铺空间」。此前各业务子域各自复制一段 `tenantId/shopId` 判空逻辑，容易漂移；现在统一由本类解析。
 
@@ -502,4 +508,112 @@ public static ShopScope requireShop() {
 - 本类**不做权限判断**，店铺归属/越权仍需在 SQL 层带 `tenant_id + shop_id` 条件兜底。
 - 平台管理接口不要用 `requireShop()`，应使用 `isPlatformWorkspace()` 或 `currentTenant()`。
 - 异步线程中 `UserContext` 为空，`currentShop()` 会返回 empty；需要显式传递 `ShopScope`。
+
+## 17. Dubbo RPC 入口安全（rpc 子包）
+
+### 17.1 设计动机
+
+HTTP 入口用 `JwtAuthenticationFilter` 从 `Authorization` 头重建上下文；Dubbo 调用没有 `HttpServletRequest`，需要独立入口。但两者**唯一差异是"从哪里取凭据"**：取到 `LoginUser` + 原始 token 后，都交给入口无关的 `SecurityContextInstaller` 安装。因此模块拆成：
+
+- `context` / `authority` / `token` / `install`：入口无关内核；
+- `http`：HTTP 入口；
+- `rpc`：Dubbo 入口（`@ConditionalOnClass(RpcContext.class)` 懒加载，无 Dubbo 依赖的服务不受影响）。
+
+### 17.2 调用链路
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant CU as Consumer（如 cart-service）
+    participant CP as TokenPropagationFilter
+    participant PR as Provider（如 product-service）
+    participant PA as TokenAuthenticationFilter
+    participant V as JwtTokenVerifier
+    participant I as SecurityContextInstaller
+    participant M as Provider 方法体
+
+    CU->>CP: 发起 Dubbo 调用（SecurityContext 含 KemallAuthentication.credentials=rawToken）
+    CP->>CP: attachment[kemall-access-token] = rawToken（仅当 credentials 为 token）
+    CP->>PR: 传输（finally 移除 attachment，防线程复用残留）
+    PR->>PA: 进入 Provider 过滤链
+    alt attachment 无 token
+        PA->>M: 直接放行（内部调用合法路径）
+    else 有 token 且验签通过
+        PA->>V: verifyAccessToken(token) 强制 ACCESS 用途
+        V-->>PA: LoginUser
+        PA->>I: install(user, token)
+        PA->>M: 执行业务方法（UserContext 可用）
+        PA->>I: finally clear()
+    else 有 token 但验签失败
+        PA-->>PR: 抛 RpcException（快速失败，不降级匿名）
+    end
+```
+
+### 17.3 组件
+
+| 类 | 侧 | 职责 |
+| --- | --- | --- |
+| `TokenPropagationFilter` | Consumer（`@Activate(group=CONSUMER)`） | 从 `KemallAuthentication.getCredentials()` 取 rawToken 写入 `RpcContext.getClientAttachment()`，`finally` 移除 |
+| `TokenAuthenticationFilter` | Provider（`@Activate(group=PROVIDER)`） | 从 `RpcContext.getServerAttachment()` 取 token → 验签 → `install`，`finally` `clear()` |
+| `KemallRpcHeaders` | 约定 | attachment key：`kemall-access-token` |
+| `RpcSecurityBridge` | 桥 | Dubbo Filter 由 SPI 实例化、不归 Spring 管，用静态桥持有 `JwtTokenVerifier` 与 `SecurityContextInstaller` |
+| `RpcSecurityConfiguration` | 装配 | 容器启动时 `bind`、关闭时 `unbind`；`@ConditionalOnClass(RpcContext)` + `kemall.security.rpc.enabled`（默认 true） |
+| `RpcSecurityProperties` | 配置 | 前缀 `kemall.security.rpc`，开关 `enabled` |
+
+SPI 注册文件 `META-INF/dubbo/org.apache.dubbo.rpc.Filter`：
+
+```properties
+kemallTokenPropagation=com.kemall.common.security.rpc.TokenPropagationFilter
+kemallTokenAuthentication=com.kemall.common.security.rpc.TokenAuthenticationFilter
+```
+
+### 17.4 语义约定
+
+- **无 token → 放行**：定时任务、系统内部调用的合法路径；鉴权由方法级 `@PreAuthorize` / `UserContext.required()` 兜底。
+- **坏 token → 快速失败**：过期 / 签名错误 / 用途不符时抛 `RpcException`，**不静默降级为匿名**。
+- **前提**：Dubbo 端口仅内网可达（不经网关）。若网络未隔离，应关闭无 token 放行并收紧为强制校验（自行改造 `TokenAuthenticationFilter`）。
+- Filter **只抛 `RpcException`**，不抛业务异常。
+
+### 17.5 配置
+
+```yaml
+kemall:
+  security:
+    rpc:
+      enabled: true            # 默认 true；classpath 无 Dubbo 时自动跳过
+
+dubbo:
+  provider:
+    filter: -authenticationResolver,-authenticationExceptionTranslator
+  consumer:
+    filter: -authenticationPrepare,-contextHolderParametersSelectedTransfer
+```
+
+### 17.6 必须禁用 Dubbo 内置的 spring-security filter
+
+Dubbo 3.3.x 核心 jar 内置了 `dubbo-spring-security` 模块，classpath 存在 Spring Security + Jackson 时会 `@Activate(onClass=...)` 自动启用 4 个 filter：
+
+| 侧 | SPI 名 | 作用 |
+| --- | --- | --- |
+| Consumer | `authenticationPrepare` | 把整个 `SecurityContext` 序列化进 attachment |
+| Consumer | `contextHolderParametersSelectedTransfer` | 传递 SecurityContext 参数 |
+| Provider | `authenticationResolver` | 从 attachment 反序列化 `SecurityContext` |
+| Provider | `authenticationExceptionTranslator` | 认证异常转换 |
+
+问题：Provider 反序列化时，`KemallAuthentication` 不在 Spring Security 的 Jackson allowlist 中，直接抛：
+
+```
+java.lang.IllegalArgumentException: The class with com.kemall.common.security.context.KemallAuthentication
+and name of ... is not in the allowlist ...
+```
+
+本模块的设计是**只透传 rawToken 字符串**、Provider 重新验签重建上下文（`LazyAuthoritySet` 也无法随 SecurityContext 一起序列化），因此必须用 `-` 前缀把上述 4 个内置 filter 从默认链中剔除。**不要**去给 `KemallAuthentication` 加 Jackson Mixin / allowlist。
+
+### 17.7 接入自检
+
+1. Consumer 有登录态发起 RPC：Provider 方法体内 `UserContext.currentUserId()` 应等于 Consumer 侧用户 ID。
+2. 无 token 的内部调用：Provider 正常执行、不报错。
+3. 篡改 / 过期 token：Consumer 收到 `RpcException`（Provider 侧日志 `[SEC] RPC token 认证失败`）。
+4. Provider 方法执行完毕后 `finally` 已 `clear()`，后续复用线程不串号。
+5. 若启动日志出现 `The class ... is not in the allowlist`，说明 17.5 的 filter 排除未生效。
 
