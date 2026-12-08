@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -34,6 +35,7 @@ public class ShopWarehouseController {
     private final ShopWarehouseBindingAppService bindingAppService;
 
     @Operation(summary = "店铺绑定仓库")
+    @PreAuthorize("hasAuthority('inventory:shop:binding:bind')")
     @PostMapping("/bindings")
     public Result<BindingInfo> bind(@Valid @RequestBody BindWarehouseRequest request) {
         AccessScope scope = AccessScope.current();
@@ -41,6 +43,7 @@ public class ShopWarehouseController {
     }
 
     @Operation(summary = "店铺解绑仓库")
+    @PreAuthorize("hasAuthority('inventory:shop:binding:unbind')")
     @DeleteMapping("/bindings/{bindingId}")
     public Result<Void> unbind(@PathVariable long bindingId) {
         AccessScope scope = AccessScope.current();
@@ -49,6 +52,7 @@ public class ShopWarehouseController {
     }
 
     @Operation(summary = "设置默认仓库")
+    @PreAuthorize("hasAuthority('inventory:shop:binding:default')")
     @PatchMapping("/bindings/{bindingId}/default")
     public Result<BindingInfo> setDefault(@PathVariable long bindingId) {
         AccessScope scope = AccessScope.current();
@@ -56,6 +60,7 @@ public class ShopWarehouseController {
     }
 
     @Operation(summary = "调整仓库优先级")
+    @PreAuthorize("hasAuthority('inventory:shop:binding:priority')")
     @PatchMapping("/bindings/{bindingId}/priority")
     public Result<BindingInfo> changePriority(@PathVariable long bindingId,
                                               @Valid @RequestBody UpdateBindingPriorityRequest request) {
@@ -65,6 +70,7 @@ public class ShopWarehouseController {
     }
 
     @Operation(summary = "查询店铺可用仓库")
+    @PreAuthorize("hasAuthority('inventory:shop:binding:list')")
     @GetMapping("/available")
     public Result<List<ShopWarehouseInfo>> available() {
         AccessScope scope = AccessScope.current();
@@ -72,6 +78,7 @@ public class ShopWarehouseController {
     }
 
     @Operation(summary = "查询店铺默认仓库")
+    @PreAuthorize("hasAuthority('inventory:shop:binding:list')")
     @GetMapping("/default")
     public Result<ShopWarehouseInfo> defaultWarehouse() {
         AccessScope scope = AccessScope.current();

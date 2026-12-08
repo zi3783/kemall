@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,6 +35,7 @@ public class WarehouseController {
     private final WarehouseAppService warehouseAppService;
 
     @Operation(summary = "创建仓库")
+    @PreAuthorize("hasAnyAuthority('inventory:tenant:warehouse:create','inventory:shop:warehouse:create')")
     @PostMapping
     public Result<WarehouseInfo> create(@Valid @RequestBody CreateWarehouseRequest request) {
         AccessScope scope = AccessScope.current();
@@ -41,6 +43,7 @@ public class WarehouseController {
     }
 
     @Operation(summary = "编辑仓库")
+    @PreAuthorize("hasAnyAuthority('inventory:tenant:warehouse:update','inventory:shop:warehouse:update')")
     @PatchMapping("/{warehouseId}")
     public Result<WarehouseInfo> update(@PathVariable long warehouseId,
                                         @Valid @RequestBody UpdateWarehouseRequest request) {
@@ -50,6 +53,7 @@ public class WarehouseController {
     }
 
     @Operation(summary = "启用 / 停用仓库")
+    @PreAuthorize("hasAnyAuthority('inventory:tenant:warehouse:status','inventory:shop:warehouse:status')")
     @PatchMapping("/{warehouseId}/status")
     public Result<WarehouseInfo> changeStatus(@PathVariable long warehouseId,
                                               @Valid @RequestBody ChangeWarehouseStatusRequest request) {
@@ -59,6 +63,7 @@ public class WarehouseController {
     }
 
     @Operation(summary = "仓库详情")
+    @PreAuthorize("hasAnyAuthority('inventory:tenant:warehouse:read','inventory:shop:warehouse:read')")
     @GetMapping("/{warehouseId}")
     public Result<WarehouseInfo> detail(@PathVariable long warehouseId) {
         AccessScope scope = AccessScope.current();
@@ -67,6 +72,7 @@ public class WarehouseController {
     }
 
     @Operation(summary = "仓库分页列表")
+    @PreAuthorize("hasAnyAuthority('inventory:tenant:warehouse:list','inventory:shop:warehouse:list')")
     @GetMapping
     public Result<PageResult<WarehouseInfo>> page(
             @RequestParam(required = false) Integer warehouseType,

@@ -25,6 +25,12 @@
             <version>${project.version}</version>
             <scope>compile</scope>
         </dependency>
+        <!-- 商品契约：库存初始化/入库/调整前批量校验 SKU 租户归属与店铺经营权限 -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>product-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- 统一响应、全局异常、Jackson、OpenAPI -->
         <dependency>
             <groupId>com.kemall</groupId>
