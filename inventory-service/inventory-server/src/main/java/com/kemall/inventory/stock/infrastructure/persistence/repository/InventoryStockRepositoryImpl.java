@@ -66,6 +66,32 @@ public class InventoryStockRepositoryImpl implements StockRepository {
     }
 
     @Override
+    public int reserveByQty(StockKey key, long quantity) {
+        return stockMapper.reserveByQty(key.tenantId(), key.shopId(), key.skuId(), key.warehouseId(), quantity);
+    }
+
+    @Override
+    public int deductByQty(StockKey key, long quantity) {
+        return stockMapper.deductByQty(key.tenantId(), key.shopId(), key.skuId(), key.warehouseId(), quantity);
+    }
+
+    @Override
+    public int releaseByQty(StockKey key, long quantity) {
+        return stockMapper.releaseByQty(key.tenantId(), key.shopId(), key.skuId(), key.warehouseId(), quantity);
+    }
+
+    @Override
+    public List<InventoryStock> findByWarehousesAndSkus(long tenantId, List<Long> warehouseIds, List<Long> skuIds) {
+        if (warehouseIds == null || warehouseIds.isEmpty() || skuIds == null || skuIds.isEmpty()) {
+            return List.of();
+        }
+        return stockMapper.selectByWarehousesAndSkus(tenantId,
+                        warehouseIds.stream().distinct().toList(),
+                        skuIds.stream().distinct().toList())
+                .stream().map(this::toDomain).toList();
+    }
+
+    @Override
     public int updateSafetyWithVersion(InventoryStock stock) {
         int rows = stockMapper.updateSafetyWithVersion(
                 stock.getTenantId(), stock.getId(), stock.getSafetyQty(), stock.getVersion());

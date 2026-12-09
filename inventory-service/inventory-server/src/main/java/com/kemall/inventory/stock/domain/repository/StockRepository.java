@@ -46,6 +46,32 @@ public interface StockRepository {
     int adjustByQty(StockKey key, long delta);
 
     /**
+     * 预占：预占量原子累加，条件保证可用量足以覆盖本次预占。
+     *
+     * @return 受影响行数；0 表示库存不存在或可用量不足
+     */
+    int reserveByQty(StockKey key, long quantity);
+
+    /**
+     * 扣减：实物与预占同时减少，条件保证预占量足够。
+     *
+     * @return 受影响行数；0 表示库存不存在或预占量不足
+     */
+    int deductByQty(StockKey key, long quantity);
+
+    /**
+     * 释放：仅减少预占量，条件保证预占量足够。
+     *
+     * @return 受影响行数；0 表示库存不存在或预占量不足
+     */
+    int releaseByQty(StockKey key, long quantity);
+
+    /**
+     * 候选库存查询：按仓库集合 + SKU 集合取库存行（单条 IN SQL，防 N+1）。
+     */
+    List<InventoryStock> findByWarehousesAndSkus(long tenantId, List<Long> warehouseIds, List<Long> skuIds);
+
+    /**
      * 按主键更新安全库存与版本（乐观锁）。
      *
      * @return 受影响行数；0 表示并发冲突
