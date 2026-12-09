@@ -44,22 +44,26 @@ public class StockCommandAppService {
 
     /**
      * 库存初始化（幂等）：同键已存在时返回现有库存，不覆盖数据。
+     *
+     * @param operatingShopId 操作店铺（登录上下文，0=租户级）
+     * @return 变更后明细 + 变更前快照（初始化前为 0）+ 库存归属
      */
     @Transactional(rollbackFor = Exception.class)
-    public StockDetailInfo initialize(long tenantId, long shopId, InitializeStockRequest request) {
+    public StockMutationResult initialize(long tenantId, long operatingShopId, InitializeStockRequest request) {
         long onHand = request.getOnHandQty() == null ? 0 : request.getOnHandQty();
         long safety = request.getSafetyQty() == null ? 0 : request.getSafetyQty();
         if (onHand < 0 || safety < 0) {
             throw new StockBusinessException(StockErrorCode.STOCK_QTY_INVALID);
         }
-        StockKey key = new StockKey(tenantId, shopId, request.getSkuId(), request.getWarehouseId());
-        assertWarehouseUsable(tenantId, shopId, request.getWarehouseId());
-        assertSkuUsable(List.of(request.getSkuId()), tenantId, shopId);
+        Warehouse warehouse = requireOperableWarehouse(tenantId, operatingShopId, request.getWarehouseId());
+        long stockShopId = stockOwnerOf(warehouse);
+        StockKey key = new StockKey(tenantId, stockShopId, request.getSkuId(), request.getWarehouseId());
+        assertSkuUsable(List.of(request.getSkuId()), tenantId, stockShopId);
 
         boolean inserted = stockRepository.insertIgnore(
                 InventoryStock.builder()
                         .tenantId(tenantId)
-                        .shopId(shopId)
+                        .shopId(stockShopId)
                         .skuId(request.getSkuId())
                         .warehouseId(request.getWarehouseId())
                         .onHandQty(onHand)
@@ -68,70 +72,101 @@ public class StockCommandAppService {
         if (!inserted) {
             throw new StockBusinessException(StockErrorCode.STOCK_ALREADY_INITIALIZED);
         }
-        return stockRepository.find(key).map(this::toInfo)
+        StockDetailInfo after = stockRepository.find(key).map(this::toInfo)
                 .orElseThrow(() -> new StockBusinessException(StockErrorCode.STOCK_CONCURRENT_MODIFIED));
+        // 初始化前库存为 0
+        return new StockMutationResult(after, 0L, 0L, stockShopId);
     }
 
     /**
      * 入库：实物在库原子累加。
+     *
+     * @param operatingShopId 操作店铺（登录上下文，0=租户级）
+     * @return 变更后明细 + 变更前快照 + 库存归属
      */
     @Transactional(rollbackFor = Exception.class)
-    public StockDetailInfo inbound(long tenantId, long shopId, InboundStockRequest request) {
+    public StockMutationResult inbound(long tenantId, long operatingShopId, InboundStockRequest request) {
         long quantity = request.getQuantity() == null ? 0 : request.getQuantity();
         if (quantity <= 0) {
             throw new StockBusinessException(StockErrorCode.STOCK_QTY_INVALID);
         }
-        StockKey key = new StockKey(tenantId, shopId, request.getSkuId(), request.getWarehouseId());
-        assertWarehouseUsable(tenantId, shopId, request.getWarehouseId());
-        assertSkuUsable(List.of(request.getSkuId()), tenantId, shopId);
+        Warehouse warehouse = requireOperableWarehouse(tenantId, operatingShopId, request.getWarehouseId());
+        long stockShopId = stockOwnerOf(warehouse);
+        StockKey key = new StockKey(tenantId, stockShopId, request.getSkuId(), request.getWarehouseId());
+        assertSkuUsable(List.of(request.getSkuId()), tenantId, stockShopId);
 
-        // 先确保库存行存在（幂等初始化为 0），再原子累加
+        // 先确保库存行存在（幂等初始化为 0），再加行锁取变更前快照，最后原子累加
         stockRepository.insertIgnore(InventoryStock.builder()
-                .tenantId(tenantId).shopId(shopId)
+                .tenantId(tenantId).shopId(stockShopId)
                 .skuId(request.getSkuId()).warehouseId(request.getWarehouseId())
                 .onHandQty(0L).safetyQty(0L).build());
+        InventoryStock before = stockRepository.findForUpdate(key)
+                .orElseThrow(() -> new StockBusinessException(StockErrorCode.STOCK_NOT_FOUND));
         int rows = stockRepository.inboundByQty(key, quantity);
         if (rows == 0) {
             throw new StockBusinessException(StockErrorCode.STOCK_NOT_FOUND);
         }
-        return stockRepository.find(key).map(this::toInfo)
+        StockDetailInfo after = stockRepository.find(key).map(this::toInfo)
                 .orElseThrow(() -> new StockBusinessException(StockErrorCode.STOCK_CONCURRENT_MODIFIED));
+        return new StockMutationResult(after,
+                before.getOnHandQty() == null ? 0 : before.getOnHandQty(),
+                before.getReservedQty() == null ? 0 : before.getReservedQty(),
+                stockShopId);
     }
 
     /**
      * 库存调整（增量，可正可负）；可用量不足时拒绝。
+     *
+     * @param operatingShopId 操作店铺（登录上下文，0=租户级）
+     * @return 变更后明细 + 变更前快照 + 库存归属
      */
     @Transactional(rollbackFor = Exception.class)
-    public StockDetailInfo adjust(long tenantId, long shopId, AdjustStockRequest request) {
+    public StockMutationResult adjust(long tenantId, long operatingShopId, AdjustStockRequest request) {
         long delta = request.getDelta() == null ? 0 : request.getDelta();
         if (delta == 0) {
             throw new StockBusinessException(StockErrorCode.STOCK_QTY_INVALID);
         }
-        StockKey key = new StockKey(tenantId, shopId, request.getSkuId(), request.getWarehouseId());
-        assertSkuUsable(List.of(request.getSkuId()), tenantId, shopId);
+        Warehouse warehouse = requireOperableWarehouse(tenantId, operatingShopId, request.getWarehouseId());
+        long stockShopId = stockOwnerOf(warehouse);
+        StockKey key = new StockKey(tenantId, stockShopId, request.getSkuId(), request.getWarehouseId());
+        assertSkuUsable(List.of(request.getSkuId()), tenantId, stockShopId);
 
-        InventoryStock stock = stockRepository.findForUpdate(key)
+        InventoryStock before = stockRepository.findForUpdate(key)
                 .orElseThrow(() -> new StockBusinessException(StockErrorCode.STOCK_NOT_FOUND));
         // 领域校验：调整后不能透支可用量（预占 + 安全库存）
-        stock.qty().adjust(delta);
+        before.qty().adjust(delta);
         int rows = stockRepository.adjustByQty(key, delta);
         if (rows == 0) {
             throw new StockBusinessException(StockErrorCode.STOCK_AVAILABLE_INSUFFICIENT);
         }
-        return stockRepository.find(key).map(this::toInfo)
+        StockDetailInfo after = stockRepository.find(key).map(this::toInfo)
                 .orElseThrow(() -> new StockBusinessException(StockErrorCode.STOCK_CONCURRENT_MODIFIED));
+        return new StockMutationResult(after,
+                before.getOnHandQty() == null ? 0 : before.getOnHandQty(),
+                before.getReservedQty() == null ? 0 : before.getReservedQty(),
+                stockShopId);
     }
 
     /**
-     * 校验仓库存在、同租户同归属且未停用。
+     * 加载并校验仓库：必须存在、同租户、可被当前操作作用域使用、未停用。
+     *
+     * <p>租户级用户（operatingShopId=0）使用租户共享仓；店铺级用户使用自有仓。</p>
      */
-    private void assertWarehouseUsable(long tenantId, long shopId, long warehouseId) {
+    private Warehouse requireOperableWarehouse(long tenantId, long operatingShopId, long warehouseId) {
         Warehouse warehouse = warehouseRepository.findById(tenantId, warehouseId)
                 .orElseThrow(() -> new StockBusinessException(StockErrorCode.STOCK_NOT_FOUND));
-        StockDomainService.assertWarehouseMatches(warehouse, new StockKey(tenantId, shopId, 0, warehouseId));
+        StockDomainService.assertWarehouseOperable(warehouse, tenantId, operatingShopId);
         if (warehouse.getStatus() == WarehouseStatus.DISABLED) {
             throw new StockBusinessException(StockErrorCode.STOCK_WAREHOUSE_MISMATCH);
         }
+        return warehouse;
+    }
+
+    /**
+     * 库存归属店铺：以仓库归属为准（0=租户共享）。
+     */
+    private long stockOwnerOf(Warehouse warehouse) {
+        return warehouse.getShopId() == null ? 0L : warehouse.getShopId();
     }
 
     /**

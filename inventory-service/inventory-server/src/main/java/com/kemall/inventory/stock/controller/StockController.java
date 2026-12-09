@@ -9,8 +9,8 @@ import com.kemall.inventory.api.dto.stock.InitializeStockRequest;
 import com.kemall.inventory.api.dto.stock.InboundStockRequest;
 import com.kemall.inventory.api.dto.stock.StockDetailInfo;
 import com.kemall.inventory.api.dto.stock.StockSummaryInfo;
-import com.kemall.inventory.stock.application.service.StockCommandAppService;
 import com.kemall.inventory.stock.application.service.StockQueryAppService;
+import com.kemall.inventory.stock.operation.application.service.StockOperationAppService;
 import com.kemall.inventory.warehouse.application.support.AccessScope;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,32 +38,38 @@ import java.util.Map;
 @Tag(name = "库存")
 public class StockController {
 
-    private final StockCommandAppService stockCommandAppService;
+    private final StockOperationAppService stockOperationAppService;
 
     private final StockQueryAppService stockQueryAppService;
 
     @Operation(summary = "库存初始化（幂等）")
     @PreAuthorize("hasAnyAuthority('inventory:tenant:stock:initialize','inventory:shop:stock:initialize')")
     @PostMapping("/initialize")
-    public Result<StockDetailInfo> initialize(@Valid @RequestBody InitializeStockRequest request) {
+    public Result<StockDetailInfo> initialize(@RequestHeader("Idempotency-Key") String idempotencyKey,
+                                              @Valid @RequestBody InitializeStockRequest request) {
         AccessScope scope = AccessScope.current();
-        return Result.success(stockCommandAppService.initialize(scope.tenantId(), scope.shopId(), request));
+        return Result.success(stockOperationAppService.initialize(
+                scope.tenantId(), scope.shopId(), idempotencyKey, request));
     }
 
     @Operation(summary = "库存入库")
     @PreAuthorize("hasAnyAuthority('inventory:tenant:stock:inbound','inventory:shop:stock:inbound')")
     @PostMapping("/inbound")
-    public Result<StockDetailInfo> inbound(@Valid @RequestBody InboundStockRequest request) {
+    public Result<StockDetailInfo> inbound(@RequestHeader("Idempotency-Key") String idempotencyKey,
+                                           @Valid @RequestBody InboundStockRequest request) {
         AccessScope scope = AccessScope.current();
-        return Result.success(stockCommandAppService.inbound(scope.tenantId(), scope.shopId(), request));
+        return Result.success(stockOperationAppService.inbound(
+                scope.tenantId(), scope.shopId(), idempotencyKey, request));
     }
 
     @Operation(summary = "库存调整（增量）")
     @PreAuthorize("hasAnyAuthority('inventory:tenant:stock:adjust','inventory:shop:stock:adjust')")
     @PostMapping("/adjust")
-    public Result<StockDetailInfo> adjust(@Valid @RequestBody AdjustStockRequest request) {
+    public Result<StockDetailInfo> adjust(@RequestHeader("Idempotency-Key") String idempotencyKey,
+                                          @Valid @RequestBody AdjustStockRequest request) {
         AccessScope scope = AccessScope.current();
-        return Result.success(stockCommandAppService.adjust(scope.tenantId(), scope.shopId(), request));
+        return Result.success(stockOperationAppService.adjust(
+                scope.tenantId(), scope.shopId(), idempotencyKey, request));
     }
 
     @Operation(summary = "单 SKU 跨仓库存明细")

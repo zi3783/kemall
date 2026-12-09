@@ -3,10 +3,7 @@ package com.kemall.inventory.stock.domain.service;
 import com.kemall.inventory.stock.domain.exception.StockBusinessException;
 import com.kemall.inventory.stock.domain.exception.StockErrorCode;
 import com.kemall.inventory.stock.domain.model.SkuOwnershipView;
-import com.kemall.inventory.stock.domain.model.StockKey;
 import com.kemall.inventory.warehouse.domain.model.Warehouse;
-
-import java.util.Map;
 
 /**
  * 库存领域规则：SKU 归属与仓库归属校验（纯逻辑，无框架依赖）。
@@ -36,17 +33,22 @@ public final class StockDomainService {
     }
 
     /**
-     * 校验仓库归属与库存归属一致。
+     * 校验仓库可被当前操作作用域使用。
+     *
+     * <p>库存归属以仓库归属为准（DB 复合外键要求 {@code inventory_stock.shop_id = warehouse.shop_id}），
+     * 操作店铺来自登录上下文，二者分离：</p>
+     * <ul>
+     *     <li>租户级用户（{@code operatingShopId=0}）：使用租户共享仓库（{@code warehouse.shop_id=0}）；</li>
+     *     <li>店铺级用户（{@code operatingShopId>0}）：使用本店铺自有仓库（{@code warehouse.shop_id=operatingShopId}）。</li>
+     * </ul>
      */
-    public static void assertWarehouseMatches(Warehouse warehouse, StockKey key) {
+    public static void assertWarehouseOperable(Warehouse warehouse, long tenantId, long operatingShopId) {
         if (warehouse == null) {
             throw new StockBusinessException(StockErrorCode.STOCK_NOT_FOUND);
         }
-        boolean sameOwner = warehouse.getTenantId() != null
-                && warehouse.getTenantId() == key.tenantId()
-                && warehouse.getShopId() != null
-                && warehouse.getShopId() == key.shopId();
-        if (!sameOwner) {
+        boolean sameTenant = warehouse.getTenantId() != null && warehouse.getTenantId() == tenantId;
+        long ownerShopId = warehouse.getShopId() == null ? 0L : warehouse.getShopId();
+        if (!sameTenant || ownerShopId != operatingShopId) {
             throw new StockBusinessException(StockErrorCode.STOCK_WAREHOUSE_MISMATCH);
         }
     }
