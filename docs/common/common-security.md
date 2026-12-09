@@ -559,12 +559,14 @@ sequenceDiagram
 | `RpcSecurityBridge` | 桥 | Dubbo Filter 由 SPI 实例化、不归 Spring 管，用静态桥持有 `JwtTokenVerifier` 与 `SecurityContextInstaller` |
 | `RpcSecurityConfiguration` | 装配 | 容器启动时 `bind`、关闭时 `unbind`；`@ConditionalOnClass(RpcContext)` + `kemall.security.rpc.enabled`（默认 true） |
 | `RpcSecurityProperties` | 配置 | 前缀 `kemall.security.rpc`，开关 `enabled` |
+| `KemallRpcExceptionFilter` | Provider（`@Activate(group=PROVIDER, order=-10000)`，Filter 链最外层） | 异常出口统一转换：`RpcException` 透传；`AccessDeniedException` → `"40300:message"`；`BusinessException` → `"code:message"`；其他 Exception → `"50000:..."`（记 `[SEC]` 错误日志） |
 
 SPI 注册文件 `META-INF/dubbo/org.apache.dubbo.rpc.Filter`：
 
 ```properties
 kemallTokenPropagation=com.kemall.common.security.rpc.TokenPropagationFilter
 kemallTokenAuthentication=com.kemall.common.security.rpc.TokenAuthenticationFilter
+kemallRpcException=com.kemall.common.security.rpc.KemallRpcExceptionFilter
 ```
 
 ### 17.4 语义约定

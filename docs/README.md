@@ -2,7 +2,7 @@
 
 ## 1. 项目定位
 
-Kemall 是基于 Spring Boot 3 / Spring Cloud 的多租户电商后端工程。当前构建的模块为公共基础库 `common`、统一入口 `gateway`、身份权限服务 `iam-service`、商品服务 `product-service`、购物车服务 `cart-service`、搜索服务 `search-service` 与数据同步服务 `data-sync-service`；仓库根目录下的 `kemall-account`、`kemall-trade` 等目录尚未纳入根 pom，不参与当前构建。
+Kemall 是基于 Spring Boot 3 / Spring Cloud 的多租户电商后端工程。当前构建的模块为公共基础库 `common`、统一入口 `gateway`、身份权限服务 `iam-service`、商品服务 `product-service`、购物车服务 `cart-service`、搜索服务 `search-service`、数据同步服务 `data-sync-service` 与库存服务 `inventory-service`；仓库根目录下的 `kemall-account`、`kemall-trade` 等目录尚未纳入根 pom，不参与当前构建。
 
 ### 技术栈版本
 
@@ -36,6 +36,7 @@ Seata 2.5.0、xxl-job 3.1.1 目前仅在根 pom 中做版本管理，当前模�
 | data-sync-service | 8084 | `data-sync-service` |
 | search-service | 8085 | `search-service` |
 | cart-service | 8086 | `cart-service` |
+| inventory-service | 8087（Dubbo 20882） | `inventory-service` |
 
 ## 2. 模块地图
 
@@ -181,4 +182,6 @@ java -jar iam-service/iam-server/target/iam-server-1.0-SNAPSHOT.jar --ke.addr=<h
 | [搜索服务接口](search/search-api.md) | search-service 商品搜索与搜索补全（匿名） |
 | [购物车服务](cart/cart-service.md) | cart-service 领域模型、15 个接口（含明细增删改）、商品实时校验、结算预览、测试账户与数据准备 |
 | [数据同步服务](sync/data-sync-service.md) | Canal → Kafka → ES 同步契约、索引结构、对账与全量重建 |
+| [库存服务](inventory/inventory-service.md) | inventory-service 五个子域（仓库 / 库存 / 操作幂等 / 流水 / 预占）、Redisson 并发控制、HTTP 接口、过期预占定时任务、44000 段错误码 |
+| [库存内部 RPC 契约](inventory/inventory-rpc-api.md) | inventory-service 的 Dubbo `InventoryStockRpcService` / `InventoryReservationRpcService`（内网，幂等键显式传参） |
 | [网关](gateway/README.md) | 请求链路、鉴权细节、路由表、Nacos 与 locator、文档聚合、配置与排错 |
