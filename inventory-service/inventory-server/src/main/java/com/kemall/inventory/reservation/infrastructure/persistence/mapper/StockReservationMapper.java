@@ -6,6 +6,8 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.List;
+
 /**
  * 预占主记录 Mapper。
  */
@@ -50,4 +52,28 @@ public interface StockReservationMapper extends BaseMapper<StockReservationPO> {
             """)
     StockReservationPO selectByReservationNoForUpdate(@Param("tenantId") long tenantId,
                                                       @Param("reservationNo") String reservationNo);
+
+    /**
+     * 游标分页扫描已过期的预占中记录（status=1, expire_at < now）。
+     * 利用 idx_expire_status(status, expire_at, id) 索引，按 id 升序避免深翻页。
+     */
+    @Select("""
+            SELECT * FROM stock_reservation
+            WHERE status = 1
+              AND expire_at < NOW(3)
+              AND id > #{lastId}
+            ORDER BY id ASC
+            LIMIT #{limit}
+            """)
+    List<StockReservationPO> scanExpired(@Param("lastId") long lastId, @Param("limit") int limit);
+
+    /**
+     * 统计已过期的预占中记录数量（status=1, expire_at < now），供监控端点使用。
+     */
+    @Select("""
+            SELECT COUNT(*) FROM stock_reservation
+            WHERE status = 1
+              AND expire_at < NOW(3)
+            """)
+    long countExpired();
 }

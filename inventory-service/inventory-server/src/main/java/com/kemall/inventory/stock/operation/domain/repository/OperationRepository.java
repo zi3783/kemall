@@ -27,14 +27,14 @@ public interface OperationRepository {
     StockOperation save(StockOperation operation);
 
     /**
-     * 获取同幂等键的跨实例串行化锁（MySQL 命名锁）。
+     * 获取同幂等键的跨实例串行化锁（Redisson 分布式锁）。
      *
      * @throws com.kemall.inventory.stock.operation.domain.exception.OperationBusinessException 锁超时
      */
     void acquireIdempotencyLock(long tenantId, long shopId, String idempotencyKey, int timeoutSeconds);
 
     /**
-     * 释放同幂等键的串行化锁。
+     * 释放同幂等键的串行化锁（仅当前线程持有时释放）。
      */
     void releaseIdempotencyLock(long tenantId, long shopId, String idempotencyKey);
 }

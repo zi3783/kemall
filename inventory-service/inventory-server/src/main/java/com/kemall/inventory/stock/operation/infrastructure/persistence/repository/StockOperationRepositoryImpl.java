@@ -9,10 +9,13 @@ import com.kemall.inventory.stock.operation.domain.repository.OperationRepositor
 import com.kemall.inventory.stock.operation.infrastructure.persistence.entity.StockOperationPO;
 import com.kemall.inventory.stock.operation.infrastructure.persistence.mapper.StockOperationMapper;
 import lombok.RequiredArgsConstructor;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 库存操作仓储实现。
@@ -21,7 +24,14 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class StockOperationRepositoryImpl implements OperationRepository {
 
+    /** 幂等锁租期（秒）：覆盖库存操作事务执行时长（含 SKU 归属 RPC 校验） */
+    private static final long IDEMPOTENCY_LOCK_LEASE_SECONDS = 60;
+
+    private static final String IDEMPOTENCY_LOCK_KEY_PREFIX = "inv:op:idem:";
+
     private final StockOperationMapper stockOperationMapper;
+
+    private final RedissonClient redissonClient;
 
     @Override
     public Optional<StockOperation> findByIdempotencyKey(long tenantId, long shopId, String idempotencyKey) {
@@ -56,21 +66,29 @@ public class StockOperationRepositoryImpl implements OperationRepository {
 
     @Override
     public void acquireIdempotencyLock(long tenantId, long shopId, String idempotencyKey, int timeoutSeconds) {
-        String key = buildLockKey(tenantId, shopId, idempotencyKey);
-        Integer result = stockOperationMapper.getLock(key, timeoutSeconds);
-        if (result == null || result != 1) {
+        RLock lock = redissonClient.getLock(buildLockKey(tenantId, shopId, idempotencyKey));
+        boolean acquired;
+        try {
+            acquired = lock.tryLock(timeoutSeconds, IDEMPOTENCY_LOCK_LEASE_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new OperationBusinessException(OperationErrorCode.OPERATION_LOCK_TIMEOUT);
+        }
+        if (!acquired) {
             throw new OperationBusinessException(OperationErrorCode.OPERATION_LOCK_TIMEOUT);
         }
     }
 
     @Override
     public void releaseIdempotencyLock(long tenantId, long shopId, String idempotencyKey) {
-        String key = buildLockKey(tenantId, shopId, idempotencyKey);
-        stockOperationMapper.releaseLock(key);
+        RLock lock = redissonClient.getLock(buildLockKey(tenantId, shopId, idempotencyKey));
+        if (lock.isHeldByCurrentThread()) {
+            lock.unlock();
+        }
     }
 
     private String buildLockKey(long tenantId, long shopId, String idempotencyKey) {
-        return "inv:op:idem:" + tenantId + ":" + shopId + ":" + idempotencyKey;
+        return IDEMPOTENCY_LOCK_KEY_PREFIX + tenantId + ":" + shopId + ":" + idempotencyKey;
     }
 
     private StockOperationPO toPO(StockOperation op) {

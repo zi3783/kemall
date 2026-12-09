@@ -2,6 +2,7 @@ package com.kemall.inventory.reservation.domain.repository;
 
 import com.kemall.inventory.reservation.domain.model.StockReservation;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -33,4 +34,17 @@ public interface ReservationRepository {
      * 更新预占状态与时间戳（租户 + 主键范围）。
      */
     void update(StockReservation reservation);
+
+    /**
+     * 游标分页扫描已过期的预占中记录（status=1, expire_at < now）。
+     *
+     * @param lastId 上一批最大 id，首次传 0
+     * @param limit  单批上限
+     */
+    List<StockReservation> scanExpiredReservations(long lastId, int limit);
+
+    /**
+     * 统计已过期的预占中记录数量，供监控端点使用。
+     */
+    long countExpiredReservations();
 }

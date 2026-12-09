@@ -10,6 +10,7 @@ import com.kemall.inventory.reservation.infrastructure.persistence.mapper.StockR
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -62,6 +63,16 @@ public class StockReservationRepositoryImpl implements ReservationRepository {
                 .set(StockReservationPO::getDeductedAt, reservation.getDeductedAt())
                 .set(StockReservationPO::getReleasedAt, reservation.getReleasedAt())
                 .set(StockReservationPO::getExpiredAt, reservation.getExpiredAt()));
+    }
+
+    @Override
+    public List<StockReservation> scanExpiredReservations(long lastId, int limit) {
+        return reservationMapper.scanExpired(lastId, limit).stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    public long countExpiredReservations() {
+        return reservationMapper.countExpired();
     }
 
     private StockReservationPO toPO(StockReservation reservation) {

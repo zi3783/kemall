@@ -46,6 +46,14 @@ public class ReservationQueryAppService {
     }
 
     /**
+     * 统计已过期的预占中记录数量，供监控端点使用（全租户，不区分店铺）。
+     */
+    @Transactional(readOnly = true)
+    public long countExpired() {
+        return reservationRepository.countExpiredReservations();
+    }
+
+    /**
      * 查询预占分配明细。
      */
     @Transactional(readOnly = true)

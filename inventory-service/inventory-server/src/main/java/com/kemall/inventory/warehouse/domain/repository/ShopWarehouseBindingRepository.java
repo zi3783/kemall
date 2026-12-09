@@ -35,12 +35,14 @@ public interface ShopWarehouseBindingRepository {
     Optional<ShopWarehouseView> findDefault(long tenantId, long shopId);
 
     /**
-     * 获取店铺维度的默认仓库串行锁（DB 命名锁，跨实例生效）。
+     * 获取店铺维度的默认仓库串行锁（Redisson 分布式锁，跨实例生效）。
+     *
+     * @throws com.kemall.inventory.warehouse.domain.exception.WarehouseBusinessException 锁超时
      */
     void acquireDefaultLock(long tenantId, long shopId);
 
     /**
-     * 释放默认仓库串行锁。
+     * 释放默认仓库串行锁（仅当前线程持有时释放）。
      */
     void releaseDefaultLock(long tenantId, long shopId);
 }

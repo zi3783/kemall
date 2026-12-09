@@ -59,13 +59,4 @@ public interface ShopWarehouseBindingMapper extends BaseMapper<ShopWarehouseBind
             """)
     ShopWarehouseViewPO selectDefault(@Param("tenantId") long tenantId,
                                       @Param("shopId") long shopId);
-
-    /**
-     * MySQL 命名锁：跨实例串行化同一店铺的默认仓库设置。
-     */
-    @Select("SELECT GET_LOCK(#{key}, #{timeoutSeconds})")
-    Integer getLock(@Param("key") String key, @Param("timeoutSeconds") int timeoutSeconds);
-
-    @Select("SELECT RELEASE_LOCK(#{key})")
-    Integer releaseLock(@Param("key") String key);
 }

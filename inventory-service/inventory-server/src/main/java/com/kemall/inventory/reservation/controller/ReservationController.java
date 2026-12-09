@@ -100,4 +100,11 @@ public class ReservationController {
         AccessScope scope = AccessScope.current();
         return Result.success(reservationQueryAppService.items(scope.tenantId(), reservationNo));
     }
+
+    @Operation(summary = "过期预占积压数量（监控）")
+    @PreAuthorize("hasAuthority('inventory:tenant:reservation:list')")
+    @GetMapping("/expired-stats")
+    public Result<Long> expiredStats() {
+        return Result.success(reservationQueryAppService.countExpired());
+    }
 }

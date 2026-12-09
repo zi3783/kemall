@@ -37,13 +37,4 @@ public interface StockOperationMapper extends BaseMapper<StockOperationPO> {
             """)
     StockOperationPO selectByOperationNo(@Param("tenantId") long tenantId,
                                          @Param("operationNo") String operationNo);
-
-    /**
-     * MySQL 命名锁：跨实例串行化同一幂等键的操作。
-     */
-    @Select("SELECT GET_LOCK(#{key}, #{timeoutSeconds})")
-    Integer getLock(@Param("key") String key, @Param("timeoutSeconds") int timeoutSeconds);
-
-    @Select("SELECT RELEASE_LOCK(#{key})")
-    Integer releaseLock(@Param("key") String key);
 }

@@ -11,12 +11,15 @@ import com.kemall.inventory.warehouse.infrastructure.persistence.entity.ShopWare
 import com.kemall.inventory.warehouse.infrastructure.persistence.entity.ShopWarehouseViewPO;
 import com.kemall.inventory.warehouse.infrastructure.persistence.mapper.ShopWarehouseBindingMapper;
 import lombok.RequiredArgsConstructor;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 店铺仓库绑定仓储实现。
@@ -26,11 +29,16 @@ import java.util.Optional;
 public class ShopWarehouseBindingRepositoryImpl implements ShopWarehouseBindingRepository {
 
     /** 默认仓库串行锁等待上限（秒） */
-    private static final int DEFAULT_LOCK_TIMEOUT_SECONDS = 3;
+    private static final long DEFAULT_LOCK_WAIT_SECONDS = 3;
+
+    /** 默认仓库锁租期（秒）：覆盖 bind/unbind/setDefault 事务执行时长 */
+    private static final long DEFAULT_LOCK_LEASE_SECONDS = 30;
 
     private static final String DEFAULT_LOCK_KEY_PREFIX = "inv:binding:default:";
 
     private final ShopWarehouseBindingMapper bindingMapper;
+
+    private final RedissonClient redissonClient;
 
     @Override
     public Optional<ShopWarehouseBinding> findById(long tenantId, long shopId, long bindingId) {
@@ -102,15 +110,25 @@ public class ShopWarehouseBindingRepositoryImpl implements ShopWarehouseBindingR
 
     @Override
     public void acquireDefaultLock(long tenantId, long shopId) {
-        Integer acquired = bindingMapper.getLock(lockKey(tenantId, shopId), DEFAULT_LOCK_TIMEOUT_SECONDS);
-        if (acquired == null || acquired != 1) {
+        RLock lock = redissonClient.getLock(lockKey(tenantId, shopId));
+        boolean acquired;
+        try {
+            acquired = lock.tryLock(DEFAULT_LOCK_WAIT_SECONDS, DEFAULT_LOCK_LEASE_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new WarehouseBusinessException(BindingErrorCode.BINDING_LOCK_TIMEOUT);
+        }
+        if (!acquired) {
             throw new WarehouseBusinessException(BindingErrorCode.BINDING_LOCK_TIMEOUT);
         }
     }
 
     @Override
     public void releaseDefaultLock(long tenantId, long shopId) {
-        bindingMapper.releaseLock(lockKey(tenantId, shopId));
+        RLock lock = redissonClient.getLock(lockKey(tenantId, shopId));
+        if (lock.isHeldByCurrentThread()) {
+            lock.unlock();
+        }
     }
 
     private String lockKey(long tenantId, long shopId) {
