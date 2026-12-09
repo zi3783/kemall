@@ -24,6 +24,13 @@
 --   /v1/shop/categories/{categoryId}/attributes  店铺分类属性模板
 --   /v1/shop/spus/{spuId}/attributes             SPU 属性值 + 批量保存
 --
+-- 库存服务（inventory-service，经网关前缀 /api/inventory）：
+--   /v1/warehouses               仓库 增删改查 + 启停
+--   /v1/shop-warehouses/bindings 店铺仓库 绑定/解绑/默认/优先级 + 可用仓查询
+--   /v1/stocks                   库存 初始化/入库/调整 + 单SKU/批量/按仓/按店查询
+--   /v1/stock-logs               库存流水 6 维查询（复用 stock:list）
+--   /v1/reservations             库存预占 预占/扣减/释放/过期 + 按订单/编号查询 + 过期积压统计
+--
 -- 统一密码：Test@123456
 -- 统一 BCrypt：$2a$10$ep3Wl2n0osDyac9JhKx.AOhFQPUzugh9MPM9Y8gdJw22UGiDgVbHu
 --
@@ -102,6 +109,16 @@
 --      alpha_shop_reader                     └ SKU 列表/详情（costPrice 返回 null）
 --      beta_tenant_admin / beta_shop_mgr     └ 全部（租户 9102 / 店铺 9204）
 --      platform_admin                        └ SKU 接口 → 403
+--  18. 库存模块权限（inventory，经网关 /api/inventory）：
+--      platform_admin         └ 仓库 增删改查启停 全部；库存/预占 → 403
+--      platform_viewer        └ 仓库 列表/详情
+--      alpha_tenant_admin     ├ 仓库 + 绑定 + 库存 + 预占 全部（tenant + shop）
+--                             └ 切换店铺空间后绑定/库存/预占 shop 范围同样可用
+--      alpha_tenant_operator  └ 仓库详情/列表 + 可用仓 + 库存查询 + 预占查询（只读）
+--      alpha_shop_mgr         └ 仓库 shop 全部 + 绑定全部 + 库存 shop 全部 + 预占 shop 全部
+--      alpha_shop_reader      └ 仓库 shop 列表/详情 + 可用仓 + 库存 shop 查询 + 预占 shop 查询
+--      beta_tenant_admin      └ 仓库 + 绑定 + 库存 + 预占 全部（租户 9102）
+--      beta_shop_mgr          └ 仓库 shop + 绑定 + 库存 shop + 预占 shop 全部（店铺 9204）
 -- =============================================================================
 
 USE iam_db;
@@ -133,7 +150,7 @@ DELETE FROM platform_member_role WHERE id BETWEEN 9951 AND 9999;
 DELETE FROM member_role WHERE id BETWEEN 9901 AND 9999;
 DELETE FROM role_permission WHERE id BETWEEN 9801 AND 19999;
 DELETE FROM platform_member WHERE id BETWEEN 9701 AND 9799;
-DELETE FROM sys_permission WHERE id BETWEEN 9601 AND 9699;
+DELETE FROM sys_permission WHERE id BETWEEN 9601 AND 9799;
 DELETE FROM sys_role WHERE id BETWEEN 9501 AND 9599;
 DELETE FROM tenant_member WHERE id BETWEEN 9401 AND 9499;
 DELETE FROM user_identity WHERE user_id BETWEEN 9301 AND 9399;
@@ -342,7 +359,45 @@ INSERT INTO sys_permission (id, perm_code, perm_name, perm_type) VALUES
 (9714, 'product:shop:spu:sku:cost:update', '维护 SKU 成本价', 1),
 -- 商品-平台 SPU 查询（product）
 (9715, 'product:platform:spu:list', '平台商品列表', 1),
-(9716, 'product:platform:spu:read', '平台商品详情', 1);
+(9716, 'product:platform:spu:read', '平台商品详情', 1),
+-- ===== 库存服务（inventory）=====
+-- 仓库管理（warehouse）：tenant / shop 双范围
+(9717, 'inventory:tenant:warehouse:create',  '新增仓库',     1),
+(9718, 'inventory:shop:warehouse:create',    '新增仓库',     1),
+(9719, 'inventory:tenant:warehouse:update',  '修改仓库',     1),
+(9720, 'inventory:shop:warehouse:update',    '修改仓库',     1),
+(9721, 'inventory:tenant:warehouse:status',  '仓库启停',     1),
+(9722, 'inventory:shop:warehouse:status',    '仓库启停',     1),
+(9723, 'inventory:tenant:warehouse:read',    '仓库详情',     1),
+(9724, 'inventory:shop:warehouse:read',      '仓库详情',     1),
+(9725, 'inventory:tenant:warehouse:list',    '仓库列表',     1),
+(9726, 'inventory:shop:warehouse:list',      '仓库列表',     1),
+-- 店铺仓库绑定（binding）：仅店铺范围
+(9727, 'inventory:shop:binding:bind',        '绑定仓库',     1),
+(9728, 'inventory:shop:binding:unbind',      '解绑仓库',     1),
+(9729, 'inventory:shop:binding:default',     '设置默认仓',   1),
+(9730, 'inventory:shop:binding:priority',    '调整绑定优先级', 1),
+(9731, 'inventory:shop:binding:list',        '可用仓库查询', 1),
+-- 库存数量（stock）：tenant / shop 双范围（流水查询复用 stock:list）
+(9732, 'inventory:tenant:stock:initialize',  '库存初始化',   1),
+(9733, 'inventory:shop:stock:initialize',    '库存初始化',   1),
+(9734, 'inventory:tenant:stock:inbound',     '库存入库',     1),
+(9735, 'inventory:shop:stock:inbound',       '库存入库',     1),
+(9736, 'inventory:tenant:stock:adjust',      '库存调整',     1),
+(9737, 'inventory:shop:stock:adjust',        '库存调整',     1),
+(9738, 'inventory:tenant:stock:list',        '库存查询',     1),
+(9739, 'inventory:shop:stock:list',          '库存查询',     1),
+-- 库存预占（reservation）：tenant / shop 双范围（预占须店铺发起，shop 范围实际生效）
+(9740, 'inventory:tenant:reservation:reserve',  '创建预占',   1),
+(9741, 'inventory:shop:reservation:reserve',    '创建预占',   1),
+(9742, 'inventory:tenant:reservation:deduct',   '预占扣减',   1),
+(9743, 'inventory:shop:reservation:deduct',     '预占扣减',   1),
+(9744, 'inventory:tenant:reservation:release',  '预占释放',   1),
+(9745, 'inventory:shop:reservation:release',    '预占释放',   1),
+(9746, 'inventory:tenant:reservation:expire',   '预占过期',   1),
+(9747, 'inventory:shop:reservation:expire',     '预占过期',   1),
+(9748, 'inventory:tenant:reservation:list',     '预占查询',   1),
+(9749, 'inventory:shop:reservation:list',       '预占查询',   1);
 
 -- ============================ 7. 角色-权限 ============================
 INSERT INTO role_permission (id, role_id, permission_id) VALUES
@@ -611,7 +666,54 @@ INSERT INTO role_permission (id, role_id, permission_id) VALUES
 -- 平台超管：平台商品列表 + 详情
 (10176, 9501, 9715), (10177, 9501, 9716),
 -- 平台只读：平台商品列表 + 详情
-(10178, 9502, 9715), (10179, 9502, 9716);
+(10178, 9502, 9715), (10179, 9502, 9716),
+-- ===== 库存服务权限（inventory）=====
+-- 平台超管：仓库管理（tenant + shop）全部；库存/预占为租户/店铺业务，平台不直接操作
+(10180, 9501, 9717), (10181, 9501, 9718), (10182, 9501, 9719), (10183, 9501, 9720),
+(10184, 9501, 9721), (10185, 9501, 9722), (10186, 9501, 9723), (10187, 9501, 9724),
+(10188, 9501, 9725), (10189, 9501, 9726),
+-- 平台只读：仓库列表 + 详情
+(10190, 9502, 9723), (10191, 9502, 9724), (10192, 9502, 9725), (10193, 9502, 9726),
+-- 阿尔法租户管理员：仓库 + 绑定 + 库存 + 预占（tenant + shop）全部
+(10194, 9511, 9717), (10195, 9511, 9718), (10196, 9511, 9719), (10197, 9511, 9720),
+(10198, 9511, 9721), (10199, 9511, 9722), (10200, 9511, 9723), (10201, 9511, 9724),
+(10202, 9511, 9725), (10203, 9511, 9726),
+(10204, 9511, 9727), (10205, 9511, 9728), (10206, 9511, 9729), (10207, 9511, 9730), (10208, 9511, 9731),
+(10209, 9511, 9732), (10210, 9511, 9733), (10211, 9511, 9734), (10212, 9511, 9735),
+(10213, 9511, 9736), (10214, 9511, 9737), (10215, 9511, 9738), (10216, 9511, 9739),
+(10217, 9511, 9740), (10218, 9511, 9741), (10219, 9511, 9742), (10220, 9511, 9743),
+(10221, 9511, 9744), (10222, 9511, 9745), (10223, 9511, 9746), (10224, 9511, 9747),
+(10225, 9511, 9748), (10226, 9511, 9749),
+-- 阿尔法租户运营：只读（仓库详情/列表 + 可用仓库 + 库存查询 + 预占查询）
+(10227, 9512, 9723), (10228, 9512, 9724), (10229, 9512, 9725), (10230, 9512, 9726),
+(10231, 9512, 9731),
+(10232, 9512, 9738), (10233, 9512, 9739),
+(10234, 9512, 9748), (10235, 9512, 9749),
+-- 阿尔法店铺管理员：仓库 shop 全部 + 绑定全部 + 库存 shop 全部 + 预占 shop 全部
+(10236, 9521, 9718), (10237, 9521, 9720), (10238, 9521, 9722), (10239, 9521, 9724), (10240, 9521, 9726),
+(10241, 9521, 9727), (10242, 9521, 9728), (10243, 9521, 9729), (10244, 9521, 9730), (10245, 9521, 9731),
+(10246, 9521, 9733), (10247, 9521, 9735), (10248, 9521, 9737), (10249, 9521, 9739),
+(10250, 9521, 9741), (10251, 9521, 9743), (10252, 9521, 9745), (10253, 9521, 9747), (10254, 9521, 9749),
+-- 阿尔法店铺只读：shop 范围只读
+(10255, 9522, 9724), (10256, 9522, 9726),
+(10257, 9522, 9731),
+(10258, 9522, 9739),
+(10259, 9522, 9749),
+-- 贝塔租户管理员：同阿尔法租户管理员
+(10260, 9531, 9717), (10261, 9531, 9718), (10262, 9531, 9719), (10263, 9531, 9720),
+(10264, 9531, 9721), (10265, 9531, 9722), (10266, 9531, 9723), (10267, 9531, 9724),
+(10268, 9531, 9725), (10269, 9531, 9726),
+(10270, 9531, 9727), (10271, 9531, 9728), (10272, 9531, 9729), (10273, 9531, 9730), (10274, 9531, 9731),
+(10275, 9531, 9732), (10276, 9531, 9733), (10277, 9531, 9734), (10278, 9531, 9735),
+(10279, 9531, 9736), (10280, 9531, 9737), (10281, 9531, 9738), (10282, 9531, 9739),
+(10283, 9531, 9740), (10284, 9531, 9741), (10285, 9531, 9742), (10286, 9531, 9743),
+(10287, 9531, 9744), (10288, 9531, 9745), (10289, 9531, 9746), (10290, 9531, 9747),
+(10291, 9531, 9748), (10292, 9531, 9749),
+-- 贝塔店铺管理员：同阿尔法店铺管理员
+(10293, 9541, 9718), (10294, 9541, 9720), (10295, 9541, 9722), (10296, 9541, 9724), (10297, 9541, 9726),
+(10298, 9541, 9727), (10299, 9541, 9728), (10300, 9541, 9729), (10301, 9541, 9730), (10302, 9541, 9731),
+(10303, 9541, 9733), (10304, 9541, 9735), (10305, 9541, 9737), (10306, 9541, 9739),
+(10307, 9541, 9741), (10308, 9541, 9743), (10309, 9541, 9745), (10310, 9541, 9747), (10311, 9541, 9749);
 
 -- ============================ 8. 成员-角色 ============================
 INSERT INTO member_role (id, tenant_id, member_id, role_id) VALUES
@@ -638,8 +740,8 @@ UNION ALL SELECT 'sys_user', COUNT(*) FROM sys_user WHERE id BETWEEN 9301 AND 93
 UNION ALL SELECT 'tenant_member', COUNT(*) FROM tenant_member WHERE id BETWEEN 9401 AND 9499
 UNION ALL SELECT 'platform_member', COUNT(*) FROM platform_member WHERE id BETWEEN 9701 AND 9799
 UNION ALL SELECT 'sys_role', COUNT(*) FROM sys_role WHERE id BETWEEN 9501 AND 9599
-UNION ALL SELECT 'sys_permission', COUNT(*) FROM sys_permission WHERE id BETWEEN 9601 AND 9699
-UNION ALL SELECT 'role_permission', COUNT(*) FROM role_permission WHERE id BETWEEN 9801 AND 9899
+UNION ALL SELECT 'sys_permission', COUNT(*) FROM sys_permission WHERE id BETWEEN 9601 AND 9799
+UNION ALL SELECT 'role_permission', COUNT(*) FROM role_permission WHERE id BETWEEN 9801 AND 19999
 UNION ALL SELECT 'member_role', COUNT(*) FROM member_role WHERE id BETWEEN 9901 AND 9999
 UNION ALL SELECT 'platform_member_role', COUNT(*) FROM platform_member_role WHERE id BETWEEN 9951 AND 9999;
 
