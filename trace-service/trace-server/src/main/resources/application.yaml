@@ -1,0 +1,103 @@
+server:
+  port: 8088
+
+spring:
+  application:
+    name: trace-service
+  profiles:
+    default: dev
+
+  # 虚拟线程
+  threads:
+    virtual:
+      enabled: true
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${ke.addr:127.0.0.1}:8848
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${ke.addr}:3306/trade_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: 123456
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 20
+      connection-timeout: 3000
+
+  data:
+    redis:
+      host: ${ke.addr}
+      port: 6379
+      database: 0
+      timeout: 5s
+      lettuce:
+        pool:
+          max-active: 32
+          max-idle: 16
+          min-idle: 4
+
+  # Kafka：Outbox 事件投递与延迟调度（超时关闭）；topic 由后续阶段按事件类型细化
+  kafka:
+    bootstrap-servers: ${ke.addr:127.0.0.1}:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+    consumer:
+      group-id: trace-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+# Dubbo RPC：Consumer 调用 product / inventory；后续作为 Provider 对外暴露订单能力
+dubbo:
+  application:
+    name: trace-service
+  registry:
+    address: nacos://${ke.addr:127.0.0.1}:8848
+  protocol:
+    name: dubbo
+    port: 20883             # Provider 显式端口，避免与其他 Provider 冲突（product 20881 / inventory 20882）
+    threadpool: virtual     # 3.3.6 原生虚拟线程池
+
+  # 禁用 Dubbo 内置 spring-security filter：自研 TokenPropagationFilter + TokenAuthenticationFilter
+  # 内置 filter 会序列化整个 SecurityContext(KemallAuthentication)，
+  # Provider 侧反序列化时不在 Jackson allowlist 会抛异常。
+  provider:
+    filter: -authenticationResolver,-authenticationExceptionTranslator
+  consumer:
+    filter: -authenticationPrepare,-contextHolderParametersSelectedTransfer
+
+kemall:
+  security:
+    # 复用 common-security 的 JWT 过滤器与默认 SecurityFilterChain
+    white-list:
+      - /doc.html
+      - /webjars/**
+      - /v3/api-docs
+      - /v3/api-docs/**
+      - /v3/api-docs.yaml
+      - /swagger-ui/**
+      - /swagger-ui.html
+      - /favicon.ico
+      - /error
+    jwt:
+      # 与 IAM、网关共用同一 Base64 密钥
+      secret: mK3vT9xQ2pL7wR5nY8cJ4hF6bD1sA0zGqW2eU7iO9rPk
+      # 单位：秒；验签侧不读取，仅与 IAM 配置保持一致
+      access-expiration: 1800
+      refresh-expiration: 604800
+      issuer: iam
+      audience: kemall-api
+
+# trace 各表无 deleted 列（order_status_log / outbox_message 为 append-only），故不启用逻辑删除配置
+
+# 接口文档（仅开发期，生产包已剔除依赖）
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn

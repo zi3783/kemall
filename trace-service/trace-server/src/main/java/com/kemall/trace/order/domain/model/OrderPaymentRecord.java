@@ -1,0 +1,205 @@
+package com.kemall.trace.order.domain.model;
+
+import com.kemall.trace.order.domain.exception.OrderBusinessException;
+import com.kemall.trace.order.domain.exception.OrderErrorCode;
+
+import java.time.LocalDateTime;
+import java.util.Map;
+
+/**
+ * 订单支付关联记录（order_payment_record），TradeOrder 聚合内的实体。
+ *
+ * <p>{@code paymentNo} / {@code lastRefundNo} 为 Pay 服务跨服务单号投影。
+ * 同一订单多次支付尝试以 {@code paymentAttemptNo} 区分（对应唯一键）。</p>
+ */
+public class OrderPaymentRecord {
+
+    private Long id;
+
+    private Long tenantId;
+
+    private Long shopId;
+
+    private Long orderId;
+
+    /** Pay 服务支付单号 */
+    private String paymentNo;
+
+    /** 支付尝试序号，从 1 递增（对应唯一键 tenant_id + order_id + payment_attempt_no） */
+    private Integer paymentAttemptNo;
+
+    /** 本次应收金额（分） */
+    private Long paymentAmount;
+
+    /** 已支付金额（分） */
+    private Long paidAmount;
+
+    /** 已退款金额（分） */
+    private Long refundedAmount;
+
+    private PaymentRecordStatus paymentStatus;
+
+    private LocalDateTime paidAt;
+
+    /** Pay 服务最近一次退款单号投影 */
+    private String lastRefundNo;
+
+    private LocalDateTime createdAt;
+
+    private LocalDateTime updatedAt;
+
+    public static OrderPaymentRecord create(Long id, Long tenantId, Long shopId, Long orderId,
+                                            String paymentNo, int paymentAttemptNo,
+                                            long paymentAmount) {
+        if (paymentAmount < 0) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_RECORD_INVALID);
+        }
+        OrderPaymentRecord record = new OrderPaymentRecord();
+        record.id = id;
+        record.tenantId = tenantId;
+        record.shopId = shopId;
+        record.orderId = orderId;
+        record.paymentNo = paymentNo;
+        record.paymentAttemptNo = paymentAttemptNo;
+        record.paymentAmount = paymentAmount;
+        record.paidAmount = 0L;
+        record.refundedAmount = 0L;
+        record.paymentStatus = PaymentRecordStatus.UNPAID;
+        return record;
+    }
+
+    /**
+     * 进入支付中：0 待支付 → 1 支付中。
+     */
+    public void markCharging() {
+        assertStatus(PaymentRecordStatus.UNPAID);
+        this.paymentStatus = PaymentRecordStatus.CHARGING;
+    }
+
+    /**
+     * 支付成功：1 支付中（或 0 直接成功）→ 2 成功，回写实付金额与时间。
+     */
+    public void markSuccess(long paidAmount, LocalDateTime paidAt) {
+        assertStatus(PaymentRecordStatus.CHARGING, PaymentRecordStatus.UNPAID);
+        if (paidAmount < 0 || paidAmount > paymentAmount) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_RECORD_INVALID);
+        }
+        this.paidAmount = paidAmount;
+        this.paidAt = paidAt;
+        this.paymentStatus = PaymentRecordStatus.SUCCESS;
+    }
+
+    /**
+     * 关闭支付单：0/1 → 3 关闭（超时关闭、取消场景）。
+     */
+    public void markClosed() {
+        assertStatus(PaymentRecordStatus.UNPAID, PaymentRecordStatus.CHARGING);
+        this.paymentStatus = PaymentRecordStatus.CLOSED;
+    }
+
+    /**
+     * 支付失败：0/1 → 4 失败。
+     */
+    public void markFailed() {
+        assertStatus(PaymentRecordStatus.UNPAID, PaymentRecordStatus.CHARGING);
+        this.paymentStatus = PaymentRecordStatus.FAILED;
+    }
+
+    /**
+     * 进入退款中：2 成功 → 5 退款中。
+     */
+    public void startRefund() {
+        assertStatus(PaymentRecordStatus.SUCCESS);
+        this.paymentStatus = PaymentRecordStatus.REFUNDING;
+    }
+
+    /**
+     * 退款结果回写：5/6 → 6 部分退款 / 7 已退款（按累计退款额判定）。
+     */
+    public void applyRefund(String refundNo, long refundAmount) {
+        assertStatus(PaymentRecordStatus.REFUNDING, PaymentRecordStatus.PARTIALLY_REFUNDED);
+        if (refundAmount <= 0 || refundedAmount + refundAmount > paidAmount) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_EXCEED_LIMIT);
+        }
+        this.refundedAmount += refundAmount;
+        this.lastRefundNo = refundNo;
+        this.paymentStatus = refundedAmount == paidAmount
+                ? PaymentRecordStatus.REFUNDED
+                : PaymentRecordStatus.PARTIALLY_REFUNDED;
+    }
+
+    private void assertStatus(PaymentRecordStatus... expected) {
+        for (PaymentRecordStatus status : expected) {
+            if (this.paymentStatus == status) {
+                return;
+            }
+        }
+        throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_RECORD_STATUS_INVALID,
+                Map.of("paymentNo", String.valueOf(paymentNo),
+                        "status", String.valueOf(paymentStatus)));
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public Long getShopId() {
+        return shopId;
+    }
+
+    public Long getOrderId() {
+        return orderId;
+    }
+
+    public String getPaymentNo() {
+        return paymentNo;
+    }
+
+    public Integer getPaymentAttemptNo() {
+        return paymentAttemptNo;
+    }
+
+    public Long getPaymentAmount() {
+        return paymentAmount;
+    }
+
+    public Long getPaidAmount() {
+        return paidAmount;
+    }
+
+    public Long getRefundedAmount() {
+        return refundedAmount;
+    }
+
+    public PaymentRecordStatus getPaymentStatus() {
+        return paymentStatus;
+    }
+
+    public LocalDateTime getPaidAt() {
+        return paidAt;
+    }
+
+    public String getLastRefundNo() {
+        return lastRefundNo;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(LocalDateTime updatedAt) {
+        this.updatedAt = updatedAt;
+    }
+}

@@ -1,0 +1,59 @@
+package com.kemall.trace.order.domain.exception;
+
+import com.kemall.common.contract.error.ErrorCode;
+
+/**
+ * 订单子域错误码（trace-service 45000 段：order 4501x）。
+ *
+ * <p>每项显式声明 HTTP 状态码，与项目错误码规范一致。</p>
+ */
+public enum OrderErrorCode implements ErrorCode {
+
+    ORDER_NOT_FOUND(45011, "订单不存在", 404),
+
+    ORDER_STATUS_INVALID(45012, "订单状态不允许该操作", 409),
+
+    ORDER_CANCEL_INELIGIBLE(45013, "订单当前状态不可取消", 409),
+
+    ORDER_CANCEL_ALREADY_REQUESTED(45014, "订单已存在取消申请", 409),
+
+    ORDER_AMOUNT_INVALID(45015, "订单金额不合法", 400),
+
+    ORDER_ITEM_INVALID(45016, "订单商品明细不合法", 400),
+
+    ORDER_REFUND_EXCEED_LIMIT(45017, "退款数量或金额超出可退范围", 409),
+
+    ORDER_PAYMENT_RECORD_INVALID(45018, "支付记录信息不合法", 400),
+
+    ORDER_PAYMENT_RECORD_STATUS_INVALID(45019, "支付记录状态不允许该操作", 409),
+
+    ORDER_RESERVATION_STATE_INVALID(45020, "订单库存预占状态不允许该操作", 409),
+    ;
+
+    private final Integer code;
+
+    private final String message;
+
+    private final int httpStatus;
+
+    OrderErrorCode(Integer code, String message, int httpStatus) {
+        this.code = code;
+        this.message = message;
+        this.httpStatus = httpStatus;
+    }
+
+    @Override
+    public Integer getCode() {
+        return code;
+    }
+
+    @Override
+    public String getMessage() {
+        return message;
+    }
+
+    @Override
+    public int httpStatus() {
+        return httpStatus;
+    }
+}

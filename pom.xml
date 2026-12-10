@@ -17,6 +17,7 @@
         <module>search-service</module>
         <module>cart-service</module>
         <module>inventory-service</module>
+        <module>trace-service</module>
     </modules>
 
     <parent>
