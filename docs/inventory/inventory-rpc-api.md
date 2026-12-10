@@ -191,3 +191,56 @@ public ReservationRpcInfo reserve(String orderNo, ReserveStockRpcRequest request
 | 收到 `44069:...` | 调用方登录态为租户级（shopId=0）发起预占 | 预占须店铺登录态 |
 | 收到 `44041:...` | 同幂等键提交了不同请求体 | 修正调用方幂等键生成逻辑（建议 = 订单号） |
 | 收到 `50000:...` | Provider 未预期异常 | 查 Provider 日志 `[SEC] RPC Provider 未预期异常`，凭幂等键安全重试 |
+
+## 9. InventoryOrderRpcService（C 端订单链路）
+
+面向**订单服务 / 商品详情聚合服务**的 C 端契约。消费者 token 不含 tenantId/shopId，故租户上下文由调用方**显式传入**，与 B 端（第 2/3 节）根本区别如下：
+
+| 维度 | B 端（InventoryStockRpcService / InventoryReservationRpcService） | C 端（InventoryOrderRpcService） |
+| --- | --- | --- |
+| 租户上下文 | `AccessScope.current()` 从 token 推导 | 调用方显式传 `tenantId`/`shopId` |
+| 鉴权 | `@PreAuthorize` 权限码 | **无权限码**，改为 shop↔tenant 归属 + 状态校验 |
+| 库存可见口径 | 按登录店铺归属查询 | 店铺可见 = 店铺级 + 同租户共享级 |
+| 实现 | `InventoryStockRpcServiceImpl` / `InventoryReservationRpcServiceImpl` | `InventoryOrderRpcServiceImpl` |
+
+### 9.1 接口方法
+
+```java
+public interface InventoryOrderRpcService {
+    List<StockDetailRpcInfo> queryAvailable(long tenantId, long shopId, long skuId);
+    Map<Long, StockSummaryRpcInfo> batchQueryAvailable(long tenantId, long shopId, List<Long> skuIds);
+    ReservationRpcInfo reserve(String idempotencyKey, ReserveStockRpcRequest request);   // request 含 tenantId/shopId
+    ReservationRpcInfo deduct(String idempotencyKey, long tenantId, long shopId, String reservationNo);
+    ReservationRpcInfo release(String idempotencyKey, long tenantId, long shopId, String reservationNo);
+}
+```
+
+- `queryAvailable` / `batchQueryAvailable`：返回**店铺可见**库存（`shop_id IN (0, shopId)`），批量 ≤100。
+- `reserve`：`request.tenantId`/`request.shopId` 必填、`shopId > 0`；all-or-nothing 拆仓分配。
+- `deduct` / `release`：按预占编号做状态迁移。
+
+### 9.2 归属校验链
+
+每个方法执行前统一经 `ShopTenancyGateway`（调 iam-service `IamTenancyRpcService`）：
+
+1. 店铺存在；2. `shop.tenantId == 入参 tenantId`（防跨租户传参）；3. 店铺启用；4. 租户未冻结。
+   任一不满足或 RPC 失败 → 抛 `44039`（fail-close）。
+- 预占分配额外断言：分配到的库存 `stockShopId` 必须 ∈ {下单店铺, 0(共享)}，否则抛 `44040`。
+- SKU 归属/上架状态仍由 product-service 快照校验（复用 `assertSkuUsable`）；数量充足性由 `reserveByQty` 原子条件保证。
+
+### 9.3 分布式事务语义（TCC / Saga 选型）
+
+预占链路为 **TCC 资源模型**，与现有接口一一对应：
+
+| TCC 阶段 | 接口 | 语义 |
+| --- | --- | --- |
+| Try | `reserve` | 冻结可用量（available 减、reserved 增，实物不动） |
+| Confirm | `deduct` | 实物与预占同减 |
+| Cancel | `release` | 解冻预占量 |
+| 超时兜底 | `expire` + 定时任务 | 防协调者失联导致永久冻结 |
+
+**选型结论：链路层 Saga 编排（订单服务为编排者）+ 库存保持 TCC 语义接口。**
+
+- 一期：订单服务编排 `创建订单 → reserve → 支付 → deduct / release`，用订单状态机 + 本地消息表保证可靠补偿；库存接口已幂等，编排方凭幂等键安全重试。
+- **空回滚由编排方规避**：仅在 reserve 成功后才会发起 release，库存侧 `release` 对不存在单号保持报 `44061` 不改。
+- 二期可引入 Seata 2.5.0（根 pom 已管理版本）：库存侧加 `@TwoPhaseBusinessAction` 即可，届时尚需补**空回滚返回成功**与**防悬挂**（空回滚落已释放占位记录）两点；AT 模式不采用（与现有原子条件 UPDATE + 幂等设计重复，全局锁损害高并发）。

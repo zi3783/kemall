@@ -169,7 +169,7 @@ public class ReservationCommandAppService {
         }
 
         // 5. SKU 归属校验（fail-close，按实际分配的库存归属校验）
-        assertAllocatedSkuUsable(allocations, tenantId);
+        assertAllocatedSkuUsable(allocations, tenantId, shopId);
 
         // 6. 聚合到库存坐标并按 StockKey 稳定排序
         TreeMap<StockKey, Long> qtyByKey = aggregateByStockKey(tenantId, allocations);
@@ -261,13 +261,18 @@ public class ReservationCommandAppService {
     /**
      * 批量校验 SKU 租户归属与各库存归属店铺的经营权限（单次 RPC，fail-close）。
      */
-    private void assertAllocatedSkuUsable(List<StockAllocation> allocations, long tenantId) {
+    private void assertAllocatedSkuUsable(List<StockAllocation> allocations, long tenantId, long shopId) {
         List<Long> skuIds = allocations.stream().map(StockAllocation::skuId).distinct().toList();
         if (skuIds.size() > ORDER_LINE_LIMIT) {
             throw new StockBusinessException(StockErrorCode.STOCK_SKU_BATCH_TOO_LARGE);
         }
         Map<Long, SkuOwnershipView> views = productCatalogGateway.getOwnershipViews(skuIds);
         for (StockAllocation allocation : allocations) {
+            // 防御性归属断言：分配到的库存只能是下单店铺私有或同租户共享，
+            // 防止可用仓数据异常时把其他店铺库存分配给本店铺订单
+            if (allocation.stockShopId() != shopId && allocation.stockShopId() != 0L) {
+                throw new StockBusinessException(StockErrorCode.STOCK_SHOP_STOCK_MISMATCH);
+            }
             StockDomainService.assertSkuUsable(views.get(allocation.skuId()),
                     tenantId, allocation.stockShopId());
         }

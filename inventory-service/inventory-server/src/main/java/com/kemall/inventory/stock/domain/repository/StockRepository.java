@@ -89,6 +89,16 @@ public interface StockRepository {
     List<InventoryStock> findBySku(long tenantId, long shopId, long skuId);
 
     /**
+     * 单 SKU 店铺可见库存（C 端）：店铺级 + 同租户共享级。
+     */
+    List<InventoryStock> findVisibleBySku(long tenantId, long shopId, long skuId);
+
+    /**
+     * 批量 SKU 店铺可见库存（C 端，单条 IN SQL）：店铺级 + 同租户共享级。
+     */
+    List<InventoryStock> findVisibleBySkus(long tenantId, long shopId, List<Long> skuIds);
+
+    /**
      * 按仓库分页查询。
      */
     List<InventoryStock> findByWarehouse(long tenantId, long shopId, long warehouseId, long page, long size);

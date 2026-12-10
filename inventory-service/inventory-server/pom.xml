@@ -31,6 +31,12 @@
             <artifactId>product-api</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- IAM 契约：C 端入口校验 shopId↔tenantId 归属与店铺/租户状态 -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>iam-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- 统一响应、全局异常、Jackson、OpenAPI -->
         <dependency>
             <groupId>com.kemall</groupId>

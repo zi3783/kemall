@@ -22,6 +22,10 @@ public enum StockErrorCode implements ErrorCode {
     STOCK_SKU_INVALID(44037, "SKU 不存在或无权操作", 400),
 
     STOCK_SKU_BATCH_TOO_LARGE(44038, "SKU 批量数量超过上限", 400),
+
+    STOCK_SHOP_UNAVAILABLE(44039, "店铺不存在、已停用或与租户归属不匹配", 403),
+
+    STOCK_SHOP_STOCK_MISMATCH(44040, "库存归属与下单店铺不匹配", 403),
     ;
 
     private final Integer code;

@@ -87,3 +87,20 @@ knife4j:
   enable: true
   setting:
     language: zh_cn
+
+# Dubbo RPC：对外提供 IamTenancyRpcService（内网，product 20881 / inventory 20882 / iam 20883）
+dubbo:
+  application:
+    name: iam-service
+  registry:
+    address: nacos://${ke.addr:127.0.0.1}:8848
+  protocol:
+    name: dubbo
+    port: 20883
+    # Dubbo 3.3.6 原生虚拟线程支持
+    threadpool: virtual
+  # 仅透传 rawToken，禁用 Dubbo 内置 spring-security filter（KemallAuthentication 不在 Jackson allowlist）
+  provider:
+    filter: -authenticationResolver,-authenticationExceptionTranslator
+  consumer:
+    filter: -authenticationPrepare,-contextHolderParametersSelectedTransfer

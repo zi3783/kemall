@@ -117,6 +117,20 @@ public class InventoryStockRepositoryImpl implements StockRepository {
     }
 
     @Override
+    public List<InventoryStock> findVisibleBySku(long tenantId, long shopId, long skuId) {
+        return stockMapper.selectVisibleBySku(tenantId, shopId, skuId).stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    public List<InventoryStock> findVisibleBySkus(long tenantId, long shopId, List<Long> skuIds) {
+        if (skuIds == null || skuIds.isEmpty()) {
+            return List.of();
+        }
+        return stockMapper.selectVisibleBySkus(tenantId, shopId, skuIds.stream().distinct().toList())
+                .stream().map(this::toDomain).toList();
+    }
+
+    @Override
     public List<InventoryStock> findByWarehouse(long tenantId, long shopId, long warehouseId,
                                                 long page, long size) {
         return stockMapper.selectList(Wrappers.<InventoryStockPO>lambdaQuery()

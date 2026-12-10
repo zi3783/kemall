@@ -1,6 +1,7 @@
 package com.kemall.iam;
 
 import lombok.extern.slf4j.Slf4j;
+import org.apache.dubbo.config.spring.context.annotation.EnableDubbo;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -11,6 +12,7 @@ import java.net.InetAddress;
 
 @Slf4j
 @SpringBootApplication
+@EnableDubbo(scanBasePackages = "com.kemall.iam.rpc")
 @MapperScan(
         value = {
                 "com.kemall.iam.auth.infrastructure.persistence.mapper",

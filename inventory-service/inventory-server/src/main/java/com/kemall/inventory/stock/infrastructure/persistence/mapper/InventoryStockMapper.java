@@ -229,4 +229,37 @@ public interface InventoryStockMapper extends BaseMapper<InventoryStockPO> {
     List<InventoryStockPO> selectBySkus(@Param("tenantId") long tenantId,
                                         @Param("shopId") long shopId,
                                         @Param("skuIds") List<Long> skuIds);
+
+    /**
+     * 单 SKU 店铺可见库存：店铺级（shop_id=shopId）+ 同租户共享级（shop_id=0）。
+     */
+    @Select("""
+            SELECT * FROM inventory_stock
+            WHERE tenant_id = #{tenantId}
+              AND shop_id IN (0, #{shopId})
+              AND sku_id = #{skuId}
+            ORDER BY warehouse_id ASC
+            """)
+    List<InventoryStockPO> selectVisibleBySku(@Param("tenantId") long tenantId,
+                                              @Param("shopId") long shopId,
+                                              @Param("skuId") long skuId);
+
+    /**
+     * 批量 SKU 店铺可见库存（单条 IN SQL）：店铺级 + 同租户共享级。
+     */
+    @Select("""
+            <script>
+            SELECT * FROM inventory_stock
+            WHERE tenant_id = #{tenantId}
+              AND shop_id IN (0, #{shopId})
+              AND sku_id IN
+              <foreach collection='skuIds' item='skuId' open='(' separator=',' close=')'>
+                #{skuId}
+              </foreach>
+            ORDER BY sku_id ASC, warehouse_id ASC
+            </script>
+            """)
+    List<InventoryStockPO> selectVisibleBySkus(@Param("tenantId") long tenantId,
+                                               @Param("shopId") long shopId,
+                                               @Param("skuIds") List<Long> skuIds);
 }

@@ -88,6 +88,36 @@ public class StockQueryAppService {
         return PageResult.of(records, total, pageQuery.page(), pageQuery.size());
     }
 
+    // -------------------- C 端：店铺可见口径（店铺级 + 同租户共享级） --------------------
+
+    /**
+     * 单 SKU 店铺可见库存跨仓明细（C 端，归属校验由 RPC 入口完成）。
+     */
+    @Transactional(readOnly = true)
+    public List<StockDetailInfo> visibleBySku(long tenantId, long shopId, long skuId) {
+        return stockRepository.findVisibleBySku(tenantId, shopId, skuId).stream().map(this::toInfo).toList();
+    }
+
+    /**
+     * 批量 SKU 店铺可见库存汇总（C 端，skuIds ≤100）。
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, StockSummaryInfo> visibleBatchQuery(long tenantId, long shopId, List<Long> skuIds) {
+        if (skuIds == null || skuIds.isEmpty() || skuIds.size() > SKU_BATCH_LIMIT) {
+            throw new StockBusinessException(StockErrorCode.STOCK_SKU_BATCH_TOO_LARGE);
+        }
+        List<InventoryStock> stocks = stockRepository.findVisibleBySkus(tenantId, shopId, skuIds);
+        Map<Long, List<InventoryStock>> grouped = new LinkedHashMap<>();
+        for (InventoryStock stock : stocks) {
+            grouped.computeIfAbsent(stock.getSkuId(), k -> new ArrayList<>()).add(stock);
+        }
+        Map<Long, StockSummaryInfo> result = new LinkedHashMap<>();
+        for (Long skuId : skuIds.stream().distinct().toList()) {
+            result.put(skuId, summarize(skuId, grouped.getOrDefault(skuId, List.of())));
+        }
+        return result;
+    }
+
     private StockSummaryInfo summarize(long skuId, List<InventoryStock> stocks) {
         long onHand = 0;
         long reserved = 0;

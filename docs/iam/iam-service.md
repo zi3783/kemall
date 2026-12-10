@@ -25,6 +25,7 @@ IAM（Identity and Access Management）服务负责统一身份与权限管理�
 | 项目 | 值 |
 | --- | --- |
 | 服务端口 | `8082` |
+| Dubbo Provider 端口 | `20883` |
 | 应用名 | `iam-service` |
 | 直连接口文档 | `http://localhost:8082/doc.html` |
 | 网关聚合文档 | `http://localhost:8081/doc.html` |
@@ -36,7 +37,15 @@ IAM（Identity and Access Management）服务负责统一身份与权限管理�
 | --- | --- | --- |
 | `iam-service` | `pom` | 父模块，统一 Java 17 编译级别、Spring Web、MyBatis-Plus、MySQL 驱动、Spring Security、Redisson、JJWT 依赖 |
 | `iam-api` | `jar` | 对外 DTO、枚举契约，供 `iam-server` 依赖 |
-| `iam-server` | `jar`（Spring Boot 可执行包） | 全部 Controller、应用服务、领域模型、基础设施实现 |
+| `iam-server` | `jar`（Spring Boot 可执行包） | 全部 Controller、RPC Provider、应用服务、领域模型、基础设施实现 |
+
+### 1.4 内部 RPC 契约（Dubbo）
+
+`iam-api` 的 `rpc` 包暴露内网 Dubbo 契约，Provider 位于 `iam-server` 的 `rpc` 包（启动类已 `@EnableDubbo`，端口 `20883`）。复用 common-security 的 RPC 入口安全（token 透传 + 上下文重建），Dubbo 配置已排除内置 spring-security filter。
+
+| 接口 | 方法 | 说明 |
+| --- | --- | --- |
+| `IamTenancyRpcService` | `ShopTenancyRpcInfo getShopTenancy(long shopId)` | 查询店铺-租户归属与双方状态（`shopId/tenantId/shopStatus/tenantStatus`）；店铺不存在返回 null。供内部服务（如库存服务 C 端入口）校验调用方传入的 shopId↔tenantId 归属关系。**不加方法级权限**：调用方透传的可能是消费者 token（无权限码），安全性由内网端口与只读语义保证 |
 
 ### 1.4 依赖
 
