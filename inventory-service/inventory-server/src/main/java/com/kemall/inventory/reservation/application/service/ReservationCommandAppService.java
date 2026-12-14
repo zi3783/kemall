@@ -85,7 +85,56 @@ public class ReservationCommandAppService {
         validateReserveRequest(request);
         return operationAppService.execute(tenantId, shopId, idempotencyKey,
                 OperationType.RESERVE, request, request.getOrderNo(), ReservationInfo.class,
-                ref -> doReserve(tenantId, shopId, request, ref));
+                ref -> doReserve(tenantId, shopId, request, ReservationStatus.RESERVED, ref));
+    }
+
+    // -------------------- TCC 三阶段（下单全局事务） --------------------
+
+    /**
+     * TCC Try：冻结库存（all-or-nothing）。与既有预占相同的分配与原子更新逻辑，
+     * 差异仅在落库状态为 FROZEN(0)；reserved_qty 在 Try 阶段即被占用。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReservationInfo reserveFrozen(long tenantId, long shopId, String idempotencyKey,
+                                         ReserveStockRequest request) {
+        requireShop(shopId);
+        validateReserveRequest(request);
+        return operationAppService.execute(tenantId, shopId, idempotencyKey,
+                OperationType.RESERVE, request, request.getOrderNo(), ReservationInfo.class,
+                ref -> doReserve(tenantId, shopId, request, ReservationStatus.FROZEN, ref));
+    }
+
+    /**
+     * TCC Confirm：完成预占（FROZEN → RESERVED），不触碰库存数量。
+     *
+     * <p>幂等：已是 RESERVED 直接返回；fence 框架负责二阶段重试与空回滚/悬挂防护。
+     * REQUIRED 传播加入 fence 拦截器开启的事务，与 fence 占位记录同一本地事务。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReservationInfo confirmFrozen(long tenantId, long shopId, String orderNo) {
+        StockReservation reservation = reservationRepository.findByOrderNoForUpdate(tenantId, shopId, orderNo)
+                .orElseThrow(() -> new ReservationBusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND));
+        if (reservation.getStatus() == ReservationStatus.RESERVED) {
+            return toInfo(reservation,
+                    itemRepository.findByReservationId(tenantId, reservation.getId()));
+        }
+        reservation.confirm();
+        reservationRepository.update(reservation);
+        return toInfo(reservation, itemRepository.findByReservationId(tenantId, reservation.getId()));
+    }
+
+    /**
+     * TCC Cancel：解冻（FROZEN → RELEASED），按冻结明细快照回减 reserved_qty。
+     *
+     * <p>幂等键与 Try 区分（追加 {@code :TCC-CANCEL} 后缀），fence 负责重试与悬挂防护；
+     * 已是 RELEASED 时直接返回既有结果。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReservationInfo cancelFrozen(long tenantId, long shopId, String idempotencyKey, String orderNo) {
+        requireShop(shopId);
+        return operationAppService.execute(tenantId, shopId, idempotencyKey,
+                OperationType.RELEASE, orderNo, orderNo, ReservationInfo.class,
+                ref -> doCancelFrozen(tenantId, shopId, orderNo, ref));
     }
 
     /**
@@ -132,8 +181,8 @@ public class ReservationCommandAppService {
         }
     }
 
-    private OperationOutcome doReserve(long tenantId, long shopId,
-                                       ReserveStockRequest request, OperationRef ref) {
+    private OperationOutcome doReserve(long tenantId, long shopId, ReserveStockRequest request,
+                                       ReservationStatus initialStatus, OperationRef ref) {
         // 1. 过期时间
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime expireAt = request.getExpireAt() == null
@@ -214,7 +263,7 @@ public class ReservationCommandAppService {
                 .shopId(shopId)
                 .reservationNo("RSV-" + IdWorker.getId())
                 .orderNo(request.getOrderNo())
-                .status(ReservationStatus.RESERVED)
+                .status(initialStatus)
                 .expireAt(expireAt)
                 .reservedAt(now)
                 .build();
@@ -276,6 +325,17 @@ public class ReservationCommandAppService {
             StockDomainService.assertSkuUsable(views.get(allocation.skuId()),
                     tenantId, allocation.stockShopId());
         }
+    }
+
+    /**
+     * 按订单号释放预占（超时关闭/未支付取消）：先定位预占编号再走标准释放链路。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReservationInfo releaseByOrder(long tenantId, long shopId, String idempotencyKey, String orderNo) {
+        String reservationNo = reservationRepository.findByOrderNo(tenantId, shopId, orderNo)
+                .map(StockReservation::getReservationNo)
+                .orElseThrow(() -> new ReservationBusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND));
+        return transition(tenantId, shopId, idempotencyKey, reservationNo, OperationType.RELEASE);
     }
 
     // -------------------- 扣减 / 释放 / 过期 --------------------
@@ -361,6 +421,68 @@ public class ReservationCommandAppService {
     }
 
     // -------------------- 公共 --------------------
+
+    /**
+     * TCC Cancel 执行体：锁主记录（按订单号）→ 状态机校验 → 按冻结明细快照回减。
+     * 与既有 release 的差异：状态来源为 FROZEN(0)，且已 RELEASED 时直接幂等返回。
+     */
+    private OperationOutcome doCancelFrozen(long tenantId, long shopId, String orderNo, OperationRef ref) {
+        StockReservation reservation = reservationRepository.findByOrderNoForUpdate(tenantId, shopId, orderNo)
+                .orElseThrow(() -> new ReservationBusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND));
+        List<StockReservationItem> items =
+                itemRepository.findByReservationId(tenantId, reservation.getId());
+        if (items.isEmpty()) {
+            throw new ReservationBusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND);
+        }
+        if (reservation.getStatus() == ReservationStatus.RELEASED) {
+            return new OperationOutcome(toInfo(reservation, items), new ArrayList<>());
+        }
+        reservation.cancelFrozen();
+
+        TreeMap<StockKey, Long> qtyByKey = new TreeMap<>();
+        for (StockReservationItem item : items) {
+            qtyByKey.merge(new StockKey(tenantId,
+                            item.getShopId() == null ? 0L : item.getShopId(),
+                            item.getSkuId(), item.getWarehouseId()),
+                    item.getQuantity(), Long::sum);
+        }
+        List<StockLog> logs = new ArrayList<>(qtyByKey.size());
+        for (Map.Entry<StockKey, Long> entry : qtyByKey.entrySet()) {
+            StockKey key = entry.getKey();
+            long qty = entry.getValue();
+            InventoryStock before = stockRepository.findForUpdate(key)
+                    .orElseThrow(() -> new ReservationBusinessException(
+                            ReservationErrorCode.RESERVATION_NOT_FOUND));
+            int rows = stockRepository.releaseByQty(key, qty);
+            if (rows == 0) {
+                throw new ReservationBusinessException(ReservationErrorCode.RESERVATION_CONCURRENT_MODIFIED);
+            }
+            long beforeOnHand = before.getOnHandQty() == null ? 0 : before.getOnHandQty();
+            long beforeReserved = before.getReservedQty() == null ? 0 : before.getReservedQty();
+            logs.add(StockLog.builder()
+                    .tenantId(tenantId)
+                    .shopId(shopId)
+                    .stockShopId(key.shopId())
+                    .operationId(ref.id())
+                    .operationNo(ref.operationNo())
+                    .skuId(key.skuId())
+                    .warehouseId(key.warehouseId())
+                    .bizType(OperationType.RELEASE.name())
+                    .bizNo(orderNo)
+                    .operationType(OperationType.RELEASE.name())
+                    .changeOnHand(0L)
+                    .changeReserved(-qty)
+                    .beforeOnHand(beforeOnHand)
+                    .afterOnHand(beforeOnHand)
+                    .beforeReserved(beforeReserved)
+                    .afterReserved(beforeReserved - qty)
+                    .build());
+        }
+        reservationRepository.update(reservation);
+        return new OperationOutcome(toInfo(reservation, items), logs);
+    }
+
+    // -------------------- 公共（基础） --------------------
 
     private void requireShop(long shopId) {
         if (shopId <= 0) {

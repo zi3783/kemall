@@ -29,6 +29,12 @@
             <groupId>jakarta.validation</groupId>
             <artifactId>jakarta.validation-api</artifactId>
         </dependency>
+        <!-- TCC 契约注解（BusinessActionContext / @TwoPhaseBusinessAction 等）与 xid 透传 -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>common-tcc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 
 </project>

@@ -1,0 +1,86 @@
+package com.kemall.trace.outbox.domain.model;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDateTime;
+
+/**
+ * 事务消息 Outbox（outbox_message）。
+ *
+ * <p>与业务写入同一本地事务落库；扫描器到期投递（next_retry_at 兼作
+ * "到期不早于"时间，延时由扫描侧承担，Kafka 无原生延时消息）。</p>
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class OutboxMessage {
+
+    /** 事件类型：订单支付超时（到期自动取消） */
+    public static final String EVENT_ORDER_PAYMENT_TIMEOUT = "ORDER_PAYMENT_TIMEOUT";
+
+    public static final String AGGREGATE_ORDER = "ORDER";
+
+    public static final String AGGREGATE_ORDER_GROUP = "ORDER_GROUP";
+
+    private Long id;
+
+    /** 全局唯一事件 ID（幂等键，uk_outbox_event_id） */
+    private String eventId;
+
+    private Long tenantId;
+
+    private Long shopId;
+
+    private String aggregateType;
+
+    private Long aggregateId;
+
+    private String eventType;
+
+    private Integer eventVersion;
+
+    /** 事件载荷（JSON 字符串） */
+    private String payload;
+
+    private OutboxStatus status;
+
+    private Integer retryCount;
+
+    /** 下次可投递时间（延时事件的到期时间） */
+    private LocalDateTime nextRetryAt;
+
+    private LocalDateTime lockedUntil;
+
+    private LocalDateTime publishedAt;
+
+    private String lastError;
+
+    private LocalDateTime createdAt;
+
+    private LocalDateTime updatedAt;
+
+    /**
+     * 创建订单支付超时事件（Confirm 阶段调用）：
+     * nextRetryAt = paymentDeadline，到期后由扫描器投递 Kafka。
+     */
+    public static OutboxMessage paymentTimeout(String eventId, Long tenantId, Long shopId,
+                                               Long orderId, String payload, LocalDateTime paymentDeadline) {
+        return OutboxMessage.builder()
+                .eventId(eventId)
+                .tenantId(tenantId)
+                .shopId(shopId)
+                .aggregateType(AGGREGATE_ORDER)
+                .aggregateId(orderId)
+                .eventType(EVENT_ORDER_PAYMENT_TIMEOUT)
+                .eventVersion(1)
+                .payload(payload)
+                .status(OutboxStatus.PENDING)
+                .retryCount(0)
+                .nextRetryAt(paymentDeadline)
+                .build();
+    }
+}

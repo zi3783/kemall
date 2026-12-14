@@ -55,6 +55,12 @@
             <artifactId>common-data</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- Seata TCC：预占 TCC 分支（fence 模式），xid 随 Dubbo 自动透传 -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>common-tcc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- Web 容器 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

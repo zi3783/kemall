@@ -1,6 +1,7 @@
 package com.kemall.cart;
 
 import lombok.extern.slf4j.Slf4j;
+import org.apache.dubbo.config.spring.context.annotation.EnableDubbo;
 import org.apache.ibatis.annotations.Mapper;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
@@ -15,9 +16,13 @@ import java.net.InetAddress;
  *
  * <p>Mapper 统一放在各子域的 infrastructure.persistence.mapper 包下并标注 {@link Mapper}，
  * 这里按包根 + 注解扫描，新增子域无需修改启动类。</p>
+ *
+ * <p>{@link EnableDubbo} 扫描 com.kemall.cart 下的 @DubboService（结算 RPC Provider）与
+ * @DubboReference（商品快照 Consumer）。</p>
  */
 @Slf4j
 @SpringBootApplication
+@EnableDubbo(scanBasePackages = "com.kemall.cart")
 @MapperScan(basePackages = "com.kemall.cart", annotationClass = Mapper.class)
 public class CartApplication {
 

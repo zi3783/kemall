@@ -1,0 +1,120 @@
+package com.kemall.trace.ordergroup.infrastructure.persistence.repository;
+
+import com.kemall.trace.order.domain.model.CancelStatus;
+import com.kemall.trace.order.domain.model.CancelTriggerSource;
+import com.kemall.trace.order.domain.model.OrderAmount;
+import com.kemall.trace.order.domain.model.PayStatus;
+import com.kemall.trace.ordergroup.domain.exception.OrderGroupBusinessException;
+import com.kemall.trace.ordergroup.domain.exception.OrderGroupErrorCode;
+import com.kemall.trace.ordergroup.domain.model.OrderGroupStatus;
+import com.kemall.trace.ordergroup.domain.model.TradeOrderGroup;
+import com.kemall.trace.ordergroup.domain.repository.OrderGroupRepository;
+import com.kemall.trace.ordergroup.infrastructure.persistence.entity.TradeOrderGroupPO;
+import com.kemall.trace.ordergroup.infrastructure.persistence.mapper.TradeOrderGroupMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Repository;
+
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 订单组聚合仓储实现。
+ */
+@Repository
+@RequiredArgsConstructor
+public class OrderGroupRepositoryImpl implements OrderGroupRepository {
+
+    private final TradeOrderGroupMapper groupMapper;
+
+    @Override
+    public void save(TradeOrderGroup group) {
+        groupMapper.insert(toPO(group));
+    }
+
+    @Override
+    public void update(TradeOrderGroup group) {
+        int rows = groupMapper.updateById(toPO(group));
+        if (rows == 0) {
+            throw new OrderGroupBusinessException(OrderGroupErrorCode.GROUP_CONCURRENT_MODIFIED,
+                    Map.of("groupNo", String.valueOf(group.getGroupNo())));
+        }
+    }
+
+    @Override
+    public Optional<TradeOrderGroup> findByGroupNo(long tenantId, String groupNo) {
+        return Optional.ofNullable(groupMapper.selectByGroupNo(tenantId, groupNo)).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<TradeOrderGroup> findByGroupNoForUpdate(long tenantId, String groupNo) {
+        return Optional.ofNullable(groupMapper.selectByGroupNoForUpdate(tenantId, groupNo)).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<TradeOrderGroup> findById(long tenantId, long groupId) {
+        TradeOrderGroupPO po = groupMapper.selectById(groupId);
+        if (po == null || !Long.valueOf(tenantId).equals(po.getTenantId())) {
+            return Optional.empty();
+        }
+        return Optional.of(toDomain(po));
+    }
+
+    @Override
+    public Optional<TradeOrderGroup> findByIdForUpdate(long tenantId, long groupId) {
+        return Optional.ofNullable(groupMapper.selectByIdForUpdate(tenantId, groupId)).map(this::toDomain);
+    }
+
+    private TradeOrderGroupPO toPO(TradeOrderGroup group) {
+        TradeOrderGroupPO po = new TradeOrderGroupPO();
+        po.setId(group.getId());
+        po.setTenantId(group.getTenantId());
+        po.setUserId(group.getUserId());
+        po.setGroupNo(group.getGroupNo());
+        po.setCurrency(group.getCurrency());
+        po.setStatus(group.getStatus() == null ? null : group.getStatus().code());
+        po.setPayStatus(group.getPayStatus() == null ? null : group.getPayStatus().code());
+        po.setOrderCount(group.getOrderCount());
+        OrderAmount amount = group.getAmount() == null ? OrderAmount.zero() : group.getAmount();
+        po.setTotalAmount(amount.totalAmount());
+        po.setDiscountAmount(amount.discountAmount());
+        po.setPayableAmount(amount.payableAmount());
+        po.setPaidAmount(amount.paidAmount());
+        po.setRefundedAmount(amount.refundedAmount());
+        po.setCancelStatus(group.getCancelStatus() == null ? null : group.getCancelStatus().code());
+        po.setCancelReasonType(group.getCancelReasonType());
+        po.setCancelReason(group.getCancelReason());
+        po.setCancelRequestedByType(group.getCancelRequestedByType() == null
+                ? null : group.getCancelRequestedByType().code());
+        po.setCancelRequestedBy(group.getCancelRequestedBy());
+        po.setCancelRequestedAt(group.getCancelRequestedAt());
+        po.setCancelCompletedAt(group.getCancelCompletedAt());
+        po.setVersion(group.getVersion());
+        return po;
+    }
+
+    private TradeOrderGroup toDomain(TradeOrderGroupPO po) {
+        return TradeOrderGroup.builder()
+                .id(po.getId())
+                .tenantId(po.getTenantId())
+                .userId(po.getUserId())
+                .groupNo(po.getGroupNo())
+                .currency(po.getCurrency())
+                .status(OrderGroupStatus.fromCode(po.getStatus()))
+                .payStatus(PayStatus.fromCode(po.getPayStatus()))
+                .orderCount(po.getOrderCount())
+                .amount(OrderAmount.ofParts(po.getTotalAmount(), po.getDiscountAmount(),
+                        po.getPayableAmount(), po.getPaidAmount(), po.getRefundedAmount()))
+                .cancelStatus(CancelStatus.fromCode(po.getCancelStatus()))
+                .cancelReasonType(po.getCancelReasonType())
+                .cancelReason(po.getCancelReason())
+                .cancelRequestedByType(po.getCancelRequestedByType() == null
+                        ? null : CancelTriggerSource.fromCode(po.getCancelRequestedByType()))
+                .cancelRequestedBy(po.getCancelRequestedBy())
+                .cancelRequestedAt(po.getCancelRequestedAt())
+                .cancelCompletedAt(po.getCancelCompletedAt())
+                .version(po.getVersion())
+                .createdAt(po.getCreatedAt())
+                .updatedAt(po.getUpdatedAt())
+                .build();
+    }
+}

@@ -41,6 +41,12 @@ public class StockReservationRepositoryImpl implements ReservationRepository {
     }
 
     @Override
+    public Optional<StockReservation> findByOrderNoForUpdate(long tenantId, long shopId, String orderNo) {
+        return Optional.ofNullable(reservationMapper.selectByOrderNoForUpdate(tenantId, shopId, orderNo))
+                .map(this::toDomain);
+    }
+
+    @Override
     public StockReservation save(StockReservation reservation) {
         StockReservationPO po = toPO(reservation);
         if (po.getId() == null) {

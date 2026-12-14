@@ -26,6 +26,11 @@ public interface ReservationRepository {
     Optional<StockReservation> findByReservationNoForUpdate(long tenantId, String reservationNo);
 
     /**
+     * 按订单号加行锁查询（TCC Confirm/Cancel 串行化状态迁移）。
+     */
+    Optional<StockReservation> findByOrderNoForUpdate(long tenantId, long shopId, String orderNo);
+
+    /**
      * 落库一条预占主记录。
      */
     StockReservation save(StockReservation reservation);

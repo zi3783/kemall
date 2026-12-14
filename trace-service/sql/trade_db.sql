@@ -31,6 +31,7 @@ CREATE TABLE trade_order_group
     version INT NOT NULL DEFAULT 0,
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
     PRIMARY KEY(id),
     UNIQUE KEY uk_group_no(tenant_id, group_no),
     UNIQUE KEY uk_group_user_currency_id(tenant_id, user_id, currency, id),
@@ -76,6 +77,7 @@ CREATE TABLE trade_order
     version INT NOT NULL DEFAULT 0,
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
     PRIMARY KEY(id),
     UNIQUE KEY uk_order_no(tenant_id, order_no),
     UNIQUE KEY uk_order_group_shop(tenant_id, order_group_id, shop_id),
@@ -115,6 +117,7 @@ CREATE TABLE trade_order_item
     refunded_amount BIGINT NOT NULL DEFAULT 0,
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
     PRIMARY KEY(id),
     UNIQUE KEY uk_order_item_sku(tenant_id, order_id, sku_id),
     KEY idx_item_shop_order(tenant_id, shop_id, order_id),
@@ -138,6 +141,7 @@ CREATE TABLE order_discount
     discount_amount BIGINT NOT NULL,
     allocation_json JSON NULL,
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
     PRIMARY KEY(id),
     KEY idx_discount_order(tenant_id, shop_id, order_id),
     KEY idx_discount_item(order_item_id),
@@ -193,6 +197,7 @@ CREATE TABLE order_operation
     completed_at DATETIME(3) NULL,
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
     PRIMARY KEY(id),
     UNIQUE KEY uk_operation_no(tenant_id, operation_no),
     UNIQUE KEY uk_operation_idempotency(tenant_id, operation_type, idempotency_key),
@@ -224,6 +229,7 @@ CREATE TABLE order_payment_record
     last_refund_no VARCHAR(64) NULL COMMENT 'Pay服务退款单号投影',
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
     PRIMARY KEY(id),
     UNIQUE KEY uk_payment_no(tenant_id, payment_no),
     UNIQUE KEY uk_payment_attempt(tenant_id, order_id, payment_attempt_no),
@@ -246,7 +252,7 @@ CREATE TABLE outbox_message
     payload JSON NOT NULL,
     status TINYINT NOT NULL DEFAULT 0 COMMENT '0待投递1投递中2已投递3待重试4死信',
     retry_count INT NOT NULL DEFAULT 0,
-    next_retry_at DATETIME(3) NULL,
+    next_retry_at DATETIME(3) NULL COMMENT '下次重试时间；延时事件兼作到期不早于时间（延时由扫描器承担，Kafka 无原生延时消息）',
     locked_until DATETIME(3) NULL,
     published_at DATETIME(3) NULL,
     last_error VARCHAR(1000) NULL,
@@ -276,3 +282,28 @@ CREATE TABLE outbox_message
 -- 5. Unknown RPC outcomes must be queried/replayed with the SAME idempotency
 --    identity. Do not create a new refund, release, deduction, or stock-in.
 -- 6. Cross-service identifiers are references only; no cross-service FKs.
+-- 7. Order creation runs in a Seata TCC global transaction (TM = trace-service):
+--    Try: inventory freezes stock (reserved_qty += q, reservation status 0 FROZEN),
+--    then order rows are inserted locally (status 10 待库存).
+--    Confirm: reservation 0 -> 1 (pre-occupation completed, no stock deduction);
+--    order 10 -> 20 待支付, and a payment-timeout event is appended to outbox_message
+--    with next_retry_at = payment_deadline (30 min). Cancel: order -> 60 已取消.
+--    All TCC branches use the framework fence (tcc_fence_log), no manual
+--    empty-rollback/suspension/retry-idempotency handling in business code.
+-- 8. Timeout auto-cancel: dispatcher scans outbox_message due rows
+--    (status IN (0,3) AND next_retry_at <= now) and publishes to Kafka;
+--    consumers re-check order is still 20 待支付 before closing.
+
+-- Seata TCC fence log（框架维护：防空回滚/防悬挂/二阶段幂等，禁止业务代码直写）
+CREATE TABLE tcc_fence_log
+(
+    xid          VARCHAR(128) NOT NULL COMMENT '全局事务ID',
+    branch_id    BIGINT NOT NULL COMMENT '分支事务ID',
+    action_name  VARCHAR(64) NOT NULL COMMENT 'TCC Action 名称',
+    status       TINYINT NOT NULL COMMENT '1初始化 2已提交 3已回滚 4悬挂',
+    gmt_create   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    gmt_modified DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    PRIMARY KEY (xid, branch_id),
+    KEY idx_gmt_modified (gmt_modified),
+    KEY idx_status (status)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'Seata TCC fence 日志';

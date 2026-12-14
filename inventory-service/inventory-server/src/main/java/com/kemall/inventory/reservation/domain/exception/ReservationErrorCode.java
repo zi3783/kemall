@@ -24,6 +24,8 @@ public enum ReservationErrorCode implements ErrorCode {
     RESERVATION_EXPIRE_INVALID(44068, "过期时间不合法", 400),
 
     RESERVATION_SHOP_REQUIRED(44069, "预占操作必须由店铺发起", 400),
+
+    RESERVATION_REQUEST_INVALID(44070, "预占请求参数不合法", 400),
     ;
 
     private final Integer code;

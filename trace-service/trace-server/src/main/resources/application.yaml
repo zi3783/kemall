@@ -94,7 +94,34 @@ kemall:
       issuer: iam
       audience: kemall-api
 
-# trace 各表无 deleted 列（order_status_log / outbox_message 为 append-only），故不启用逻辑删除配置
+# MyBatis-Plus 逻辑删除：6 张业务表含 deleted 列（order_status_log / outbox_message 无该列不受影响）
+mybatis-plus:
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+trace:
+  order:
+    # 支付超时时间（分钟）：Confirm 阶段写 outbox 超时事件，到期扫描投递 Kafka 自动关单
+    payment-timeout-minutes: 30
+
+# Seata TCC：下单全局事务 TM（订单创建本地分支 + 库存远程分支，fence 模式，tcc_fence_log 见 trade_db.sql）
+seata:
+  enabled: true
+  application-id: trace-service
+  tx-service-group: kemall-tx-group
+  enable-auto-data-source-proxy: true
+  service:
+    vgroup-mapping:
+      kemall-tx-group: default
+  registry:
+    type: nacos
+    nacos:
+      server-addr: ${ke.addr:127.0.0.1}:8848
+      application: seata-server
+      group: SEATA_GROUP
 
 # 接口文档（仅开发期，生产包已剔除依赖）
 knife4j:

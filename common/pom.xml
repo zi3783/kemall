@@ -18,5 +18,6 @@
         <module>common-web</module>
         <module>common-security</module>
         <module>common-data</module>
+        <module>common-tcc</module>
     </modules>
 </project>

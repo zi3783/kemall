@@ -390,6 +390,23 @@ public class TradeOrder {
         this.cancelCompletedAt = completedAt;
     }
 
+    /**
+     * 系统超时关闭：20 待支付 → 70 已关闭（终态），附带预占释放投影。
+     * 取消人标记为系统（4），原因固定为支付超时。
+     */
+    public void closeByTimeout(LocalDateTime closedAt) {
+        this.status.assertCanTransitionTo(OrderStatus.CLOSED);
+        if (this.reservationStatus == OrderReservationStatus.RESERVED) {
+            this.reservationStatus = OrderReservationStatus.RELEASED;
+        }
+        this.status = OrderStatus.CLOSED;
+        this.cancelStatus = CancelStatus.SUCCEEDED;
+        this.cancelRequestedByType = CancelTriggerSource.SYSTEM;
+        this.cancelReason = "支付超时，系统自动关闭";
+        this.cancelRequestedAt = closedAt;
+        this.cancelCompletedAt = closedAt;
+    }
+
     // ------------------------------------------------------------------
     // 超时消息
     // ------------------------------------------------------------------

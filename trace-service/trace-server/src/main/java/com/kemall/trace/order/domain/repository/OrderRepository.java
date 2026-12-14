@@ -1,0 +1,42 @@
+package com.kemall.trace.order.domain.repository;
+
+import com.kemall.trace.order.domain.model.TradeOrder;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 店铺子订单聚合仓储端口。
+ *
+ * <p>聚合整体加载（主记录 + 明细 + 优惠 + 支付记录）；
+ * 更新只覆盖主记录（明细/优惠创建后不可变，退款走专门流程）。</p>
+ */
+public interface OrderRepository {
+
+    /**
+     * 新聚合落库：主记录 + 明细 + 优惠（明细按 skuId 升序插入，防死锁约定）。
+     */
+    void save(TradeOrder order);
+
+    /**
+     * 更新主记录（乐观锁 version；影响行数为 0 抛并发冲突）。
+     */
+    void update(TradeOrder order);
+
+    Optional<TradeOrder> findByOrderNo(long tenantId, String orderNo);
+
+    /**
+     * 按订单号加行锁查询（取消/关闭等状态迁移串行化）。
+     */
+    Optional<TradeOrder> findByOrderNoForUpdate(long tenantId, String orderNo);
+
+    /**
+     * 批量按订单号查询（按 orderNo 升序返回，调用方保证 tenantId 一致）。
+     */
+    List<TradeOrder> findByOrderNos(long tenantId, List<String> orderNos);
+
+    /**
+     * 订单组全部子订单（按 id 升序，组取消稳定顺序）。
+     */
+    List<TradeOrder> findByGroupId(long tenantId, long orderGroupId);
+}

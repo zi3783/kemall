@@ -87,6 +87,12 @@ public class InventoryOrderRpcServiceImpl implements InventoryOrderRpcService {
         return toRpcInfo(reservationCommandAppService.release(tenantId, shopId, idempotencyKey, reservationNo));
     }
 
+    @Override
+    public ReservationRpcInfo releaseByOrder(String idempotencyKey, long tenantId, long shopId, String orderNo) {
+        shopTenancyGateway.assertShopOperable(tenantId, shopId);
+        return toRpcInfo(reservationCommandAppService.releaseByOrder(tenantId, shopId, idempotencyKey, orderNo));
+    }
+
     private ReserveOrderLine toOrderLine(ReserveOrderLineRpc rpc) {
         ReserveOrderLine line = new ReserveOrderLine();
         line.setOrderLineNo(rpc.getOrderLineNo());

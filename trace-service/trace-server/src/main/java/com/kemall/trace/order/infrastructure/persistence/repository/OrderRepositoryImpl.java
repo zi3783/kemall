@@ -1,0 +1,275 @@
+package com.kemall.trace.order.infrastructure.persistence.repository;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.kemall.trace.order.domain.exception.OrderBusinessException;
+import com.kemall.trace.order.domain.exception.OrderErrorCode;
+import com.kemall.trace.order.domain.model.CancelStatus;
+import com.kemall.trace.order.domain.model.CancelTriggerSource;
+import com.kemall.trace.order.domain.model.FulfillmentStatus;
+import com.kemall.trace.order.domain.model.OrderAmount;
+import com.kemall.trace.order.domain.model.OrderDiscount;
+import com.kemall.trace.order.domain.model.OrderPaymentRecord;
+import com.kemall.trace.order.domain.model.OrderReservationStatus;
+import com.kemall.trace.order.domain.model.OrderStatus;
+import com.kemall.trace.order.domain.model.PayStatus;
+import com.kemall.trace.order.domain.model.PaymentRecordStatus;
+import com.kemall.trace.order.domain.model.TimeoutMessageStatus;
+import com.kemall.trace.order.domain.model.TradeOrder;
+import com.kemall.trace.order.domain.model.TradeOrderItem;
+import com.kemall.trace.order.domain.repository.OrderRepository;
+import com.kemall.trace.order.infrastructure.persistence.entity.OrderDiscountPO;
+import com.kemall.trace.order.infrastructure.persistence.entity.OrderPaymentRecordPO;
+import com.kemall.trace.order.infrastructure.persistence.entity.TradeOrderItemPO;
+import com.kemall.trace.order.infrastructure.persistence.entity.TradeOrderPO;
+import com.kemall.trace.order.infrastructure.persistence.mapper.OrderDiscountMapper;
+import com.kemall.trace.order.infrastructure.persistence.mapper.OrderPaymentRecordMapper;
+import com.kemall.trace.order.infrastructure.persistence.mapper.TradeOrderItemMapper;
+import com.kemall.trace.order.infrastructure.persistence.mapper.TradeOrderMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Repository;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 店铺子订单聚合仓储实现。
+ *
+ * <p>聚合装配：主记录 + 明细 + 优惠 + 支付记录，明细/优惠/支付记录按订单批量
+ * 查询（IN 批查，避免 N+1）；写入前按 skuId / 主键稳定排序（防死锁约定）。</p>
+ */
+@Repository
+@RequiredArgsConstructor
+public class OrderRepositoryImpl implements OrderRepository {
+
+    private final TradeOrderMapper orderMapper;
+
+    private final TradeOrderItemMapper itemMapper;
+
+    private final OrderDiscountMapper discountMapper;
+
+    private final OrderPaymentRecordMapper paymentRecordMapper;
+
+    @Override
+    public void save(TradeOrder order) {
+        orderMapper.insert(toPO(order));
+        List<TradeOrderItem> items = order.getItems() == null ? List.of() : order.getItems();
+        // 明细按 skuId 升序插入（多记录写库稳定排序约定）
+        items.stream().sorted(Comparator.comparing(TradeOrderItem::getSkuId))
+                .forEach(item -> itemMapper.insert(toPO(item)));
+        List<OrderDiscount> discounts = order.getDiscounts() == null ? List.of() : order.getDiscounts();
+        discounts.stream().sorted(Comparator.comparing(OrderDiscount::getId,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .forEach(discount -> discountMapper.insert(toPO(discount)));
+    }
+
+    @Override
+    public void update(TradeOrder order) {
+        int rows = orderMapper.updateById(toPO(order));
+        if (rows == 0) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_CONCURRENT_MODIFIED,
+                    Map.of("orderNo", String.valueOf(order.getOrderNo())));
+        }
+    }
+
+    @Override
+    public Optional<TradeOrder> findByOrderNo(long tenantId, String orderNo) {
+        return Optional.ofNullable(orderMapper.selectByOrderNo(tenantId, orderNo))
+                .map(po -> assemble(tenantId, List.of(po)).get(0));
+    }
+
+    @Override
+    public Optional<TradeOrder> findByOrderNoForUpdate(long tenantId, String orderNo) {
+        return Optional.ofNullable(orderMapper.selectByOrderNoForUpdate(tenantId, orderNo))
+                .map(po -> assemble(tenantId, List.of(po)).get(0));
+    }
+
+    @Override
+    public List<TradeOrder> findByOrderNos(long tenantId, List<String> orderNos) {
+        if (orderNos == null || orderNos.isEmpty()) {
+            return List.of();
+        }
+        List<TradeOrderPO> pos = orderMapper.selectList(Wrappers.<TradeOrderPO>lambdaQuery()
+                .eq(TradeOrderPO::getTenantId, tenantId)
+                .in(TradeOrderPO::getOrderNo, orderNos)
+                .orderByAsc(TradeOrderPO::getId));
+        return assemble(tenantId, pos);
+    }
+
+    @Override
+    public List<TradeOrder> findByGroupId(long tenantId, long orderGroupId) {
+        return assemble(tenantId, orderMapper.selectByGroupId(tenantId, orderGroupId));
+    }
+
+    // ------------------------------------------------------------------
+    // 聚合装配
+    // ------------------------------------------------------------------
+
+    private List<TradeOrder> assemble(long tenantId, List<TradeOrderPO> pos) {
+        if (pos == null || pos.isEmpty()) {
+            return List.of();
+        }
+        List<Long> orderIds = pos.stream().map(TradeOrderPO::getId).toList();
+        Map<Long, List<TradeOrderItemPO>> itemsByOrder = groupByOrderId(
+                itemMapper.selectByOrderIds(tenantId, orderIds), TradeOrderItemPO::getOrderId);
+        Map<Long, List<OrderDiscountPO>> discountsByOrder = groupByOrderId(
+                discountMapper.selectByOrderIds(tenantId, orderIds), OrderDiscountPO::getOrderId);
+        Map<Long, List<OrderPaymentRecordPO>> paymentsByOrder = groupByOrderId(
+                paymentRecordMapper.selectByOrderIds(tenantId, orderIds), OrderPaymentRecordPO::getOrderId);
+        List<TradeOrder> orders = new ArrayList<>(pos.size());
+        for (TradeOrderPO po : pos) {
+            TradeOrder order = toDomain(po);
+            order.setItems(itemsByOrder.getOrDefault(po.getId(), List.of())
+                    .stream().map(this::toDomain).collect(Collectors.toCollection(ArrayList::new)));
+            order.setDiscounts(discountsByOrder.getOrDefault(po.getId(), List.of())
+                    .stream().map(this::toDomain).collect(Collectors.toCollection(ArrayList::new)));
+            order.setPaymentRecords(paymentsByOrder.getOrDefault(po.getId(), List.of())
+                    .stream().map(this::toDomain).collect(Collectors.toCollection(ArrayList::new)));
+            orders.add(order);
+        }
+        return orders;
+    }
+
+    private <T> Map<Long, List<T>> groupByOrderId(Collection<T> rows, Function<T, Long> orderIdGetter) {
+        return rows == null ? Map.of() : rows.stream().collect(Collectors.groupingBy(orderIdGetter));
+    }
+
+    // ------------------------------------------------------------------
+    // PO ↔ Domain
+    // ------------------------------------------------------------------
+
+    private TradeOrderPO toPO(TradeOrder order) {
+        TradeOrderPO po = new TradeOrderPO();
+        po.setId(order.getId());
+        po.setTenantId(order.getTenantId());
+        po.setShopId(order.getShopId());
+        po.setUserId(order.getUserId());
+        po.setOrderGroupId(order.getOrderGroupId());
+        po.setOrderNo(order.getOrderNo());
+        po.setCurrency(order.getCurrency());
+        po.setStatus(order.getStatus() == null ? null : order.getStatus().code());
+        po.setPayStatus(order.getPayStatus() == null ? null : order.getPayStatus().code());
+        po.setFulfillmentStatus(order.getFulfillmentStatus() == null ? null : order.getFulfillmentStatus().code());
+        po.setCancelStatus(order.getCancelStatus() == null ? null : order.getCancelStatus().code());
+        OrderAmount amount = order.getAmount() == null ? OrderAmount.zero() : order.getAmount();
+        po.setTotalAmount(amount.totalAmount());
+        po.setDiscountAmount(amount.discountAmount());
+        po.setPayableAmount(amount.payableAmount());
+        po.setPaidAmount(amount.paidAmount());
+        po.setRefundedAmount(amount.refundedAmount());
+        po.setCancelReasonType(order.getCancelReasonType());
+        po.setCancelReason(order.getCancelReason());
+        po.setCancelRequestedByType(order.getCancelRequestedByType() == null
+                ? null : order.getCancelRequestedByType().code());
+        po.setCancelRequestedBy(order.getCancelRequestedBy());
+        po.setCancelRequestedAt(order.getCancelRequestedAt());
+        po.setCancelCompletedAt(order.getCancelCompletedAt());
+        po.setPaymentDeadline(order.getPaymentDeadline());
+        po.setTimeoutEventId(order.getTimeoutEventId());
+        po.setTimeoutMessageStatus(order.getTimeoutMessageStatus() == null
+                ? null : order.getTimeoutMessageStatus().code());
+        po.setReservationId(order.getReservationId());
+        po.setReservationStatus(order.getReservationStatus() == null
+                ? null : order.getReservationStatus().code());
+        po.setDeductedAt(order.getDeductedAt());
+        po.setVersion(order.getVersion());
+        return po;
+    }
+
+    private TradeOrder toDomain(TradeOrderPO po) {
+        return TradeOrder.builder()
+                .id(po.getId())
+                .tenantId(po.getTenantId())
+                .shopId(po.getShopId())
+                .userId(po.getUserId())
+                .orderGroupId(po.getOrderGroupId())
+                .orderNo(po.getOrderNo())
+                .currency(po.getCurrency())
+                .status(OrderStatus.fromCode(po.getStatus()))
+                .payStatus(PayStatus.fromCode(po.getPayStatus()))
+                .fulfillmentStatus(FulfillmentStatus.fromCode(po.getFulfillmentStatus()))
+                .cancelStatus(CancelStatus.fromCode(po.getCancelStatus()))
+                .amount(OrderAmount.ofParts(po.getTotalAmount(), po.getDiscountAmount(),
+                        po.getPayableAmount(), po.getPaidAmount(), po.getRefundedAmount()))
+                .cancelReasonType(po.getCancelReasonType())
+                .cancelReason(po.getCancelReason())
+                .cancelRequestedByType(po.getCancelRequestedByType() == null
+                        ? null : CancelTriggerSource.fromCode(po.getCancelRequestedByType()))
+                .cancelRequestedBy(po.getCancelRequestedBy())
+                .cancelRequestedAt(po.getCancelRequestedAt())
+                .cancelCompletedAt(po.getCancelCompletedAt())
+                .paymentDeadline(po.getPaymentDeadline())
+                .timeoutEventId(po.getTimeoutEventId())
+                .timeoutMessageStatus(TimeoutMessageStatus.fromCode(po.getTimeoutMessageStatus()))
+                .reservationId(po.getReservationId())
+                .reservationStatus(OrderReservationStatus.fromCode(po.getReservationStatus()))
+                .deductedAt(po.getDeductedAt())
+                .version(po.getVersion())
+                .createdAt(po.getCreatedAt())
+                .updatedAt(po.getUpdatedAt())
+                .build();
+    }
+
+    private TradeOrderItemPO toPO(TradeOrderItem item) {
+        TradeOrderItemPO po = new TradeOrderItemPO();
+        po.setId(item.getId());
+        po.setTenantId(item.getTenantId());
+        po.setShopId(item.getShopId());
+        po.setOrderId(item.getOrderId());
+        po.setSpuId(item.getSpuId());
+        po.setSkuId(item.getSkuId());
+        po.setProductName(item.getProductName());
+        po.setSkuName(item.getSkuName());
+        po.setSkuSpecJson(item.getSkuSpecJson());
+        po.setMainImage(item.getMainImage());
+        po.setQuantity(item.getQuantity());
+        po.setRefundedQuantity(item.getRefundedQuantity());
+        po.setUnitPrice(item.getUnitPrice());
+        po.setOriginalAmount(item.getOriginalAmount());
+        po.setDiscountAmount(item.getDiscountAmount());
+        po.setPayableAmount(item.getPayableAmount());
+        po.setRefundedAmount(item.getRefundedAmount());
+        return po;
+    }
+
+    private TradeOrderItem toDomain(TradeOrderItemPO po) {
+        return TradeOrderItem.create(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
+                po.getSpuId(), po.getSkuId(), po.getProductName(), po.getSkuName(),
+                po.getSkuSpecJson(), po.getMainImage(), po.getQuantity(), po.getUnitPrice(),
+                po.getDiscountAmount());
+    }
+
+    private OrderDiscountPO toPO(OrderDiscount discount) {
+        OrderDiscountPO po = new OrderDiscountPO();
+        po.setId(discount.getId());
+        po.setTenantId(discount.getTenantId());
+        po.setShopId(discount.getShopId());
+        po.setOrderId(discount.getOrderId());
+        po.setOrderItemId(discount.getOrderItemId());
+        po.setDiscountType(discount.getDiscountType());
+        po.setPromotionId(discount.getPromotionId());
+        po.setCouponId(discount.getCouponId());
+        po.setDiscountName(discount.getDiscountName());
+        po.setDiscountAmount(discount.getDiscountAmount());
+        po.setAllocationJson(discount.getAllocationJson());
+        return po;
+    }
+
+    private OrderDiscount toDomain(OrderDiscountPO po) {
+        return OrderDiscount.create(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
+                po.getOrderItemId(), po.getDiscountType(), po.getPromotionId(), po.getCouponId(),
+                po.getDiscountName(), po.getDiscountAmount(), po.getAllocationJson());
+    }
+
+    private OrderPaymentRecord toDomain(OrderPaymentRecordPO po) {
+        OrderPaymentRecord record = OrderPaymentRecord.create(po.getId(), po.getTenantId(),
+                po.getShopId(), po.getOrderId(), po.getPaymentNo(), po.getPaymentAttemptNo(),
+                po.getPaymentAmount());
+        return record;
+    }
+}

@@ -16,8 +16,9 @@ import java.util.Map;
  * Provider 侧通过 iam-service 校验 shop↔tenant 归属与双方状态后执行，
  * <b>不做 @PreAuthorize 权限码校验</b>（消费者无库存权限码）。</p>
  *
- * <p>预占链路为 TCC 语义：{@code reserve}=Try（冻结可用量）、
- * {@code deduct}=Confirm（实物与预占同减）、{@code release}=Cancel（解冻）。
+ * <p>本契约为下单后的业务操作（非 Seata TCC 分支）：{@code reserve} 为直接预占、
+ * {@code deduct} 支付成功扣减、{@code release} 超时/取消释放。
+ * 下单全局事务的 TCC 分支见 {@code InventoryReservationTccRpcService}。
  * 所有写操作幂等，{@code idempotencyKey} 建议 = 订单号；超时由 Provider 侧
  * 定时任务过期释放兜底。空回滚由编排方（订单服务）状态规避：仅在 reserve
  * 成功后才会发起 release。</p>
@@ -49,4 +50,13 @@ public interface InventoryOrderRpcService {
      * 预占释放（TCC Cancel）。
      */
     ReservationRpcInfo release(String idempotencyKey, long tenantId, long shopId, String reservationNo);
+
+    /**
+     * 按订单号释放预占（超时关闭/未支付取消）。
+     *
+     * <p>订单侧仅持久化 reservationId 时无法给出 reservationNo，
+     * 以 uk_shop_order(tenant_id, shop_id, order_no) 定位预占记录。
+     * 幂等：同键同参重放返回首次结果；已释放/已过期按既有结果返回。</p>
+     */
+    ReservationRpcInfo releaseByOrder(String idempotencyKey, long tenantId, long shopId, String orderNo);
 }

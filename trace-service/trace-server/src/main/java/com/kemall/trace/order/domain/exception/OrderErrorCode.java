@@ -28,6 +28,18 @@ public enum OrderErrorCode implements ErrorCode {
     ORDER_PAYMENT_RECORD_STATUS_INVALID(45019, "支付记录状态不允许该操作", 409),
 
     ORDER_RESERVATION_STATE_INVALID(45020, "订单库存预占状态不允许该操作", 409),
+
+    ORDER_CONCURRENT_MODIFIED(45021, "订单已被修改，请重试", 409),
+
+    ORDER_CART_EMPTY(45022, "购物车无可结算商品", 400),
+
+    ORDER_CURRENCY_MISMATCH(45023, "跨店铺/跨币种金额禁止汇总，币种不一致", 400),
+
+    ORDER_SKU_SNAPSHOT_INVALID(45024, "SKU 不存在或已下架", 400),
+
+    ORDER_INVALID_ITEM(45025, "存在失效商品，禁止下单", 400),
+
+    ORDER_UPSTREAM_RPC_FAILED(45026, "上游服务调用失败（购物车/商品/库存）", 502),
     ;
 
     private final Integer code;

@@ -54,7 +54,22 @@ public interface StockReservationMapper extends BaseMapper<StockReservationPO> {
                                                       @Param("reservationNo") String reservationNo);
 
     /**
-     * 游标分页扫描已过期的预占中记录（status=1, expire_at < now）。
+     * 按订单号加行锁查询（TCC Confirm/Cancel 串行化状态迁移）。
+     */
+    @Select("""
+            SELECT * FROM stock_reservation
+            WHERE tenant_id = #{tenantId}
+              AND shop_id = #{shopId}
+              AND order_no = #{orderNo}
+            LIMIT 1
+            FOR UPDATE
+            """)
+    StockReservationPO selectByOrderNoForUpdate(@Param("tenantId") long tenantId,
+                                                @Param("shopId") long shopId,
+                                                @Param("orderNo") String orderNo);
+
+    /**
+     * 游标分页扫描已过期的预占中记录（status=1, expire_at &lt; now）。
      * 利用 idx_expire_status(status, expire_at, id) 索引，按 id 升序避免深翻页。
      */
     @Select("""

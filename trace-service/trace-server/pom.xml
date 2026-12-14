@@ -61,6 +61,17 @@
             <artifactId>common-data</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- Seata TCC：下单全局事务 TM + 订单创建本地分支（fence 模式） -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>common-tcc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Redisson：Outbox 投递定时任务多实例互斥 -->
+        <dependency>
+            <groupId>org.redisson</groupId>
+            <artifactId>redisson-spring-boot-starter</artifactId>
+        </dependency>
         <!-- Web 容器 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
