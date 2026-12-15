@@ -1,6 +1,7 @@
 package com.kemall.trace.order.infrastructure.persistence.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.kemall.trace.order.domain.exception.OrderBusinessException;
 import com.kemall.trace.order.domain.exception.OrderErrorCode;
 import com.kemall.trace.order.domain.model.CancelStatus;
@@ -75,6 +76,62 @@ public class OrderRepositoryImpl implements OrderRepository {
             throw new OrderBusinessException(OrderErrorCode.ORDER_CONCURRENT_MODIFIED,
                     Map.of("orderNo", String.valueOf(order.getOrderNo())));
         }
+        // 明细只更新退款累计列（创建后其余列不可变），按主键升序防死锁
+        if (order.getItems() != null) {
+            order.getItems().stream()
+                    .filter(item -> item.getId() != null)
+                    .sorted(Comparator.comparing(TradeOrderItem::getId))
+                    .forEach(item -> itemMapper.update(null,
+                            Wrappers.<TradeOrderItemPO>lambdaUpdate()
+                                    .eq(TradeOrderItemPO::getId, item.getId())
+                                    .eq(TradeOrderItemPO::getTenantId, order.getTenantId())
+                                    .set(TradeOrderItemPO::getRefundedQuantity, item.getRefundedQuantity())
+                                    .set(TradeOrderItemPO::getRefundedAmount, item.getRefundedAmount())));
+        }
+        // 支付记录只更新支付/退款累计列，按主键升序
+        if (order.getPaymentRecords() != null) {
+            order.getPaymentRecords().stream()
+                    .filter(record -> record.getId() != null)
+                    .sorted(Comparator.comparing(OrderPaymentRecord::getId))
+                    .forEach(record -> paymentRecordMapper.update(null,
+                            Wrappers.<OrderPaymentRecordPO>lambdaUpdate()
+                                    .eq(OrderPaymentRecordPO::getId, record.getId())
+                                    .eq(OrderPaymentRecordPO::getTenantId, order.getTenantId())
+                                    .set(OrderPaymentRecordPO::getPaymentStatus,
+                                            record.getPaymentStatus() == null ? null : record.getPaymentStatus().code())
+                                    .set(OrderPaymentRecordPO::getPaidAmount, record.getPaidAmount())
+                                    .set(OrderPaymentRecordPO::getRefundedAmount, record.getRefundedAmount())
+                                    .set(OrderPaymentRecordPO::getPaidAt, record.getPaidAt())
+                                    .set(OrderPaymentRecordPO::getLastRefundNo, record.getLastRefundNo())));
+        }
+    }
+
+    @Override
+    public PageSlice page(QueryCriteria criteria, long page, long size) {
+        var wrapper = Wrappers.<TradeOrderPO>lambdaQuery()
+                .eq(TradeOrderPO::getTenantId, criteria.tenantId());
+        if (criteria.userId() != null) {
+            wrapper.eq(TradeOrderPO::getUserId, criteria.userId());
+        }
+        if (criteria.shopId() != null) {
+            wrapper.eq(TradeOrderPO::getShopId, criteria.shopId());
+        }
+        if (criteria.statuses() != null && !criteria.statuses().isEmpty()) {
+            wrapper.in(TradeOrderPO::getStatus, criteria.statuses());
+        }
+        if (criteria.fulfillmentStatus() != null) {
+            wrapper.eq(TradeOrderPO::getFulfillmentStatus, criteria.fulfillmentStatus());
+        }
+        if (criteria.createdFrom() != null) {
+            wrapper.ge(TradeOrderPO::getCreatedAt, criteria.createdFrom());
+        }
+        if (criteria.createdTo() != null) {
+            wrapper.le(TradeOrderPO::getCreatedAt, criteria.createdTo());
+        }
+        wrapper.orderByDesc(TradeOrderPO::getId);
+        Page<TradeOrderPO> mpPage = new Page<>(page, size);
+        Page<TradeOrderPO> result = orderMapper.selectPage(mpPage, wrapper);
+        return new PageSlice(assemble(criteria.tenantId(), result.getRecords()), result.getTotal());
     }
 
     @Override
@@ -238,10 +295,11 @@ public class OrderRepositoryImpl implements OrderRepository {
     }
 
     private TradeOrderItem toDomain(TradeOrderItemPO po) {
-        return TradeOrderItem.create(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
+        return TradeOrderItem.restore(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
                 po.getSpuId(), po.getSkuId(), po.getProductName(), po.getSkuName(),
-                po.getSkuSpecJson(), po.getMainImage(), po.getQuantity(), po.getUnitPrice(),
-                po.getDiscountAmount());
+                po.getSkuSpecJson(), po.getMainImage(), po.getQuantity(), po.getRefundedQuantity(),
+                po.getUnitPrice(), po.getOriginalAmount(), po.getDiscountAmount(),
+                po.getPayableAmount(), po.getRefundedAmount());
     }
 
     private OrderDiscountPO toPO(OrderDiscount discount) {
@@ -267,9 +325,8 @@ public class OrderRepositoryImpl implements OrderRepository {
     }
 
     private OrderPaymentRecord toDomain(OrderPaymentRecordPO po) {
-        OrderPaymentRecord record = OrderPaymentRecord.create(po.getId(), po.getTenantId(),
-                po.getShopId(), po.getOrderId(), po.getPaymentNo(), po.getPaymentAttemptNo(),
-                po.getPaymentAmount());
-        return record;
+        return OrderPaymentRecord.restore(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
+                po.getPaymentNo(), po.getPaymentAttemptNo(), po.getPaymentAmount(), po.getPaidAmount(),
+                po.getRefundedAmount(), po.getPaymentStatus(), po.getPaidAt(), po.getLastRefundNo());
     }
 }

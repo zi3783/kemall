@@ -128,6 +128,39 @@ public class OrderPaymentRecord {
                 : PaymentRecordStatus.PARTIALLY_REFUNDED;
     }
 
+    /**
+     * 持久化重建：完整恢复支付/退款累计字段（create 会重置退款字段，不可用于重建）。
+     */
+    public static OrderPaymentRecord restore(Long id, Long tenantId, Long shopId, Long orderId,
+                                            String paymentNo, Integer paymentAttemptNo,
+                                            Long paymentAmount, Long paidAmount, Long refundedAmount,
+                                            Integer paymentStatus, LocalDateTime paidAt,
+                                            String lastRefundNo) {
+        OrderPaymentRecord record = new OrderPaymentRecord();
+        record.id = id;
+        record.tenantId = tenantId;
+        record.shopId = shopId;
+        record.orderId = orderId;
+        record.paymentNo = paymentNo;
+        record.paymentAttemptNo = paymentAttemptNo == null ? 1 : paymentAttemptNo;
+        record.paymentAmount = paymentAmount == null ? 0L : paymentAmount;
+        record.paidAmount = paidAmount == null ? 0L : paidAmount;
+        record.refundedAmount = refundedAmount == null ? 0L : refundedAmount;
+        record.paymentStatus = PaymentRecordStatus.fromCode(paymentStatus);
+        record.paidAt = paidAt;
+        record.lastRefundNo = lastRefundNo;
+        return record;
+    }
+
+    /**
+     * 是否处于可退款区间：2 成功 / 5 退款中 / 6 部分退款。
+     */
+    public boolean isRefundable() {
+        return paymentStatus == PaymentRecordStatus.SUCCESS
+                || paymentStatus == PaymentRecordStatus.REFUNDING
+                || paymentStatus == PaymentRecordStatus.PARTIALLY_REFUNDED;
+    }
+
     private void assertStatus(PaymentRecordStatus... expected) {
         for (PaymentRecordStatus status : expected) {
             if (this.paymentStatus == status) {

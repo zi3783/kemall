@@ -27,6 +27,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -116,7 +117,7 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
             }
             order.markReserved(order.getReservationId());
             // 绑定超时事件 ID 与状态迁移一次 update（version 只推进一次）
-            order.bindTimeoutEvent("TIMEOUT-" + order.getOrderNo());
+            order.bindTimeoutEvent(OutboxMessage.paymentTimeoutEventId(order.getOrderNo()));
             orderRepository.update(order);
 
             OrderOperation operation = findShopOperation(tenantId, idempotencyKey, order.getOrderNo());
@@ -127,7 +128,7 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
                     order.getId(), OrderStatus.AWAITING_STOCK.code(), OrderStatus.AWAITING_PAYMENT.code(),
                     operation.getId(), 4, null, "库存预占完成，订单待支付"));
 
-            appendTimeoutOutbox(order);
+            appendPaymentOutbox(order);
         }
         aggregateGroupIfPresent(context, tenantId, idempotencyKey, true, orderNos);
         return true;
@@ -167,25 +168,51 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
     // ------------------------------------------------------------------
 
     /**
-     * Confirm 阶段写支付超时事件：nextRetryAt = paymentDeadline，到期由扫描器投递 Kafka。
-     * eventId 与订单号绑定（唯一键兜底，Confirm 幂等跳过已处理订单，不会重复写入）。
+     * Confirm 阶段写两条 Outbox 消息（与订单 10→20、操作记录同一本地事务）：
+     * <ol>
+     *   <li>{@code ORDER_PAYMENT_CREATE}：nextRetryAt = now，下一轮扫描即投递
+     *       {@code trade-order-payment-create}，由 pay-service 消费创建支付单；</li>
+     *   <li>{@code ORDER_PAYMENT_TIMEOUT}：nextRetryAt = paymentDeadline，到期投递
+     *       {@code trade-order-timeout}，由本服务消费执行超时关闭。</li>
+     * </ol>
+     *
+     * <p>eventId 与订单号绑定（uk_outbox_event_id 兜底；Confirm 对已处理订单幂等跳过，
+     * 不会重复写入）。</p>
      */
-    private void appendTimeoutOutbox(TradeOrder order) {
-        String eventId = order.getTimeoutEventId();
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("orderNo", order.getOrderNo());
-        payload.put("tenantId", order.getTenantId());
-        payload.put("shopId", order.getShopId());
-        payload.put("orderId", order.getId());
-        String json;
+    private void appendPaymentOutbox(TradeOrder order) {
+        long paymentDeadlineMillis = order.getPaymentDeadline()
+                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+
+        Map<String, Object> createPayload = new HashMap<>();
+        createPayload.put("orderNo", order.getOrderNo());
+        createPayload.put("tenantId", order.getTenantId());
+        createPayload.put("shopId", order.getShopId());
+        createPayload.put("orderId", order.getId());
+        createPayload.put("paymentAmount", order.getAmount().payableAmount());
+        createPayload.put("currency", order.getCurrency());
+        createPayload.put("paymentDeadlineMillis", paymentDeadlineMillis);
+        createPayload.put("paymentAttemptNo", 1);
+        outboxRepository.save(OutboxMessage.paymentCreate(
+                OutboxMessage.paymentCreateEventId(order.getOrderNo()),
+                order.getTenantId(), order.getShopId(), order.getId(), toJson(createPayload)));
+
+        Map<String, Object> timeoutPayload = new HashMap<>();
+        timeoutPayload.put("orderNo", order.getOrderNo());
+        timeoutPayload.put("tenantId", order.getTenantId());
+        timeoutPayload.put("shopId", order.getShopId());
+        timeoutPayload.put("orderId", order.getId());
+        outboxRepository.save(OutboxMessage.paymentTimeout(order.getTimeoutEventId(),
+                order.getTenantId(), order.getShopId(), order.getId(),
+                toJson(timeoutPayload), order.getPaymentDeadline()));
+    }
+
+    private String toJson(Map<String, Object> payload) {
         try {
-            json = objectMapper.writeValueAsString(payload);
+            return objectMapper.writeValueAsString(payload);
         } catch (JsonProcessingException e) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_UPSTREAM_RPC_FAILED,
-                    Map.of("rule", "timeout payload serialize failed"));
+                    Map.of("rule", "outbox payload serialize failed"));
         }
-        outboxRepository.save(OutboxMessage.paymentTimeout(eventId, order.getTenantId(),
-                order.getShopId(), order.getId(), json, order.getPaymentDeadline()));
     }
 
     /**

@@ -39,4 +39,23 @@ public interface OrderRepository {
      * 订单组全部子订单（按 id 升序，组取消稳定顺序）。
      */
     List<TradeOrder> findByGroupId(long tenantId, long orderGroupId);
+
+    /**
+     * 分页查询条件（消费者端按 userId、店铺端按 shopId 过滤；其余为可选筛选）。
+     */
+    record QueryCriteria(Long tenantId, Long userId, Long shopId,
+                         List<Integer> statuses, Integer fulfillmentStatus,
+                         java.time.LocalDateTime createdFrom, java.time.LocalDateTime createdTo) {
+    }
+
+    /**
+     * 分页结果切片。
+     */
+    record PageSlice(List<TradeOrder> orders, long total) {
+    }
+
+    /**
+     * 分页查询（按 id 降序：最新订单在前）。
+     */
+    PageSlice page(QueryCriteria criteria, long page, long size);
 }

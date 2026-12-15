@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -159,6 +160,121 @@ public class ReservationCommandAppService {
     @Transactional(rollbackFor = Exception.class)
     public ReservationInfo expire(long tenantId, long shopId, String idempotencyKey, String reservationNo) {
         return transition(tenantId, shopId, idempotencyKey, reservationNo, OperationType.EXPIRE);
+    }
+
+    // -------------------- 补偿入库（已支付订单退款后） --------------------
+
+    /**
+     * 补偿入库行（应用层入参，避免领域/应用层依赖 RPC DTO）。
+     */
+    public record CompensateLine(long skuId, long quantity) {
+    }
+
+    /**
+     * 按订单补偿入库：以该订单预占明细的仓库分配快照定位仓库，
+     * 只累加实物在库（on_hand），不触碰预占量、不迁移预占状态。
+     *
+     * <p>前置条件：预占状态必须为 DEDUCTED（已扣减），否则拒绝（44071），
+     * 避免未扣减订单被补偿导致库存虚增。幂等由库存操作幂等键保证。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void compensateInbound(long tenantId, long shopId, String idempotencyKey,
+                                  String orderNo, List<CompensateLine> lines) {
+        requireShop(shopId);
+        if (orderNo == null || orderNo.isBlank()) {
+            throw new ReservationBusinessException(ReservationErrorCode.RESERVATION_REQUEST_INVALID);
+        }
+        if (lines == null || lines.isEmpty() || lines.size() > ORDER_LINE_LIMIT) {
+            throw new ReservationBusinessException(ReservationErrorCode.COMPENSATION_QUANTITY_INVALID);
+        }
+        List<CompensateLine> sorted = lines.stream()
+                .sorted(Comparator.comparingLong(CompensateLine::skuId))
+                .toList();
+        operationAppService.execute(tenantId, shopId, idempotencyKey,
+                OperationType.INBOUND, sorted, orderNo, Map.class,
+                ref -> doCompensate(tenantId, shopId, orderNo, sorted, ref));
+    }
+
+    private OperationOutcome doCompensate(long tenantId, long shopId, String orderNo,
+                                          List<CompensateLine> lines, OperationRef ref) {
+        StockReservation reservation = reservationRepository.findByOrderNoForUpdate(tenantId, shopId, orderNo)
+                .orElseThrow(() -> new ReservationBusinessException(ReservationErrorCode.RESERVATION_NOT_FOUND));
+        if (reservation.getStatus() != ReservationStatus.DEDUCTED) {
+            throw new ReservationBusinessException(ReservationErrorCode.COMPENSATION_STATUS_INVALID);
+        }
+        List<StockReservationItem> items = itemRepository.findByReservationId(tenantId, reservation.getId());
+        Map<Long, List<StockReservationItem>> itemsBySku = new HashMap<>();
+        for (StockReservationItem item : items) {
+            itemsBySku.computeIfAbsent(item.getSkuId(), k -> new ArrayList<>()).add(item);
+        }
+        // 同 SKU 多仓按 warehouseId 升序消耗（稳定顺序，便于对账复现）
+        itemsBySku.values().forEach(list -> list.sort(
+                Comparator.comparingLong(i -> i.getWarehouseId() == null ? 0L : i.getWarehouseId())));
+
+        TreeMap<StockKey, Long> qtyByKey = new TreeMap<>();
+        long totalQuantity = 0;
+        for (CompensateLine line : lines) {
+            List<StockReservationItem> skuItems = itemsBySku.get(line.skuId());
+            long available = skuItems == null ? 0
+                    : skuItems.stream().mapToLong(StockReservationItem::getQuantity).sum();
+            if (skuItems == null || line.quantity() <= 0 || line.quantity() > available) {
+                throw new ReservationBusinessException(ReservationErrorCode.COMPENSATION_QUANTITY_INVALID,
+                        Map.of("skuId", String.valueOf(line.skuId()),
+                                "requested", line.quantity(), "available", available));
+            }
+            long remaining = line.quantity();
+            for (StockReservationItem item : skuItems) {
+                if (remaining <= 0) {
+                    break;
+                }
+                long take = Math.min(remaining, item.getQuantity());
+                StockKey key = new StockKey(tenantId,
+                        item.getShopId() == null ? 0L : item.getShopId(),
+                        item.getSkuId(), item.getWarehouseId());
+                qtyByKey.merge(key, take, Long::sum);
+                remaining -= take;
+            }
+            totalQuantity += line.quantity();
+        }
+
+        List<StockLog> logs = new ArrayList<>(qtyByKey.size());
+        for (Map.Entry<StockKey, Long> entry : qtyByKey.entrySet()) {
+            StockKey key = entry.getKey();
+            long qty = entry.getValue();
+            InventoryStock before = stockRepository.findForUpdate(key)
+                    .orElseThrow(() -> new ReservationBusinessException(ReservationErrorCode.COMPENSATION_FAILED));
+            int rows = stockRepository.inboundByQty(key, qty);
+            if (rows == 0) {
+                throw new ReservationBusinessException(ReservationErrorCode.COMPENSATION_FAILED,
+                        Map.of("skuId", String.valueOf(key.skuId()),
+                                "warehouseId", String.valueOf(key.warehouseId())));
+            }
+            long beforeOnHand = before.getOnHandQty() == null ? 0 : before.getOnHandQty();
+            long reserved = before.getReservedQty() == null ? 0 : before.getReservedQty();
+            logs.add(StockLog.builder()
+                    .tenantId(tenantId)
+                    .shopId(shopId)
+                    .stockShopId(key.shopId())
+                    .operationId(ref.id())
+                    .operationNo(ref.operationNo())
+                    .skuId(key.skuId())
+                    .warehouseId(key.warehouseId())
+                    .bizType(OperationType.INBOUND.name())
+                    .bizNo(orderNo)
+                    .operationType(OperationType.INBOUND.name())
+                    .changeOnHand(qty)
+                    .changeReserved(0L)
+                    .beforeOnHand(beforeOnHand)
+                    .afterOnHand(beforeOnHand + qty)
+                    .beforeReserved(reserved)
+                    .afterReserved(reserved)
+                    .build());
+        }
+
+        Map<String, Object> snapshot = new HashMap<>();
+        snapshot.put("orderNo", orderNo);
+        snapshot.put("totalQuantity", totalQuantity);
+        return new OperationOutcome(snapshot, logs);
     }
 
     // -------------------- 预占 --------------------

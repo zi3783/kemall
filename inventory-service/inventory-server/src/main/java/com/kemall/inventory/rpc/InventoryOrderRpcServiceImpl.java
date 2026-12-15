@@ -11,6 +11,7 @@ import com.kemall.inventory.api.rpc.dto.ReservationItemRpcInfo;
 import com.kemall.inventory.api.rpc.dto.ReservationRpcInfo;
 import com.kemall.inventory.api.rpc.dto.ReserveOrderLineRpc;
 import com.kemall.inventory.api.rpc.dto.ReserveStockRpcRequest;
+import com.kemall.inventory.api.rpc.dto.StockCompensateLineRpc;
 import com.kemall.inventory.api.rpc.dto.StockDetailRpcInfo;
 import com.kemall.inventory.api.rpc.dto.StockSummaryRpcInfo;
 import com.kemall.inventory.reservation.application.service.ReservationCommandAppService;
@@ -91,6 +92,19 @@ public class InventoryOrderRpcServiceImpl implements InventoryOrderRpcService {
     public ReservationRpcInfo releaseByOrder(String idempotencyKey, long tenantId, long shopId, String orderNo) {
         shopTenancyGateway.assertShopOperable(tenantId, shopId);
         return toRpcInfo(reservationCommandAppService.releaseByOrder(tenantId, shopId, idempotencyKey, orderNo));
+    }
+
+    @Override
+    public void compensate(String idempotencyKey, long tenantId, long shopId, String orderNo,
+                           List<StockCompensateLineRpc> lines) {
+        shopTenancyGateway.assertShopOperable(tenantId, shopId);
+        List<ReservationCommandAppService.CompensateLine> domainLines = lines == null ? List.of()
+                : lines.stream()
+                .map(l -> new ReservationCommandAppService.CompensateLine(
+                        l.getSkuId() == null ? 0L : l.getSkuId(),
+                        l.getQuantity() == null ? 0L : l.getQuantity()))
+                .toList();
+        reservationCommandAppService.compensateInbound(tenantId, shopId, idempotencyKey, orderNo, domainLines);
     }
 
     private ReserveOrderLine toOrderLine(ReserveOrderLineRpc rpc) {

@@ -18,6 +18,7 @@
         <module>cart-service</module>
         <module>inventory-service</module>
         <module>trace-service</module>
+        <module>pay-service</module>
     </modules>
 
     <parent>

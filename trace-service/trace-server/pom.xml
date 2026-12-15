@@ -18,12 +18,18 @@
     </properties>
 
     <dependencies>
-        <!-- 本服务对外契约（含 Pay 服务契约占位） -->
+        <!-- 本服务对外契约 -->
         <dependency>
             <groupId>com.kemall</groupId>
             <artifactId>trace-api</artifactId>
             <version>${project.version}</version>
             <scope>compile</scope>
+        </dependency>
+        <!-- 支付契约：创建支付单（本地消息表投递）/ 关单 / 退款 -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>pay-api</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <!-- 商品契约：订单创建前批量获取 SKU 快照（价格/名称/规格/主图） -->
         <dependency>

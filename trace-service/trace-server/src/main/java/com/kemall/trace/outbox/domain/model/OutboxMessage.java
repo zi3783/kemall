@@ -19,8 +19,17 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class OutboxMessage {
 
+    /** 事件类型：创建支付单（确认预占后立即投递，pay-service 消费） */
+    public static final String EVENT_ORDER_PAYMENT_CREATE = "ORDER_PAYMENT_CREATE";
+
     /** 事件类型：订单支付超时（到期自动取消） */
     public static final String EVENT_ORDER_PAYMENT_TIMEOUT = "ORDER_PAYMENT_TIMEOUT";
+
+    /** 事件 ID 前缀：创建支付单 */
+    public static final String EVENT_ID_PREFIX_PAYMENT_CREATE = "PAYMENT-CREATE:";
+
+    /** 事件 ID 前缀：支付超时 */
+    public static final String EVENT_ID_PREFIX_TIMEOUT = "TIMEOUT:";
 
     public static final String AGGREGATE_ORDER = "ORDER";
 
@@ -64,6 +73,27 @@ public class OutboxMessage {
     private LocalDateTime updatedAt;
 
     /**
+     * 创建支付单事件（Confirm 阶段调用）：nextRetryAt = now，下一轮扫描即投递，
+     * 由 pay-service 消费并创建支付单。
+     */
+    public static OutboxMessage paymentCreate(String eventId, Long tenantId, Long shopId,
+                                              Long orderId, String payload) {
+        return OutboxMessage.builder()
+                .eventId(eventId)
+                .tenantId(tenantId)
+                .shopId(shopId)
+                .aggregateType(AGGREGATE_ORDER)
+                .aggregateId(orderId)
+                .eventType(EVENT_ORDER_PAYMENT_CREATE)
+                .eventVersion(1)
+                .payload(payload)
+                .status(OutboxStatus.PENDING)
+                .retryCount(0)
+                .nextRetryAt(LocalDateTime.now())
+                .build();
+    }
+
+    /**
      * 创建订单支付超时事件（Confirm 阶段调用）：
      * nextRetryAt = paymentDeadline，到期后由扫描器投递 Kafka。
      */
@@ -82,5 +112,19 @@ public class OutboxMessage {
                 .retryCount(0)
                 .nextRetryAt(paymentDeadline)
                 .build();
+    }
+
+    /**
+     * 创建支付单事件 ID（按订单号唯一，uk_outbox_event_id 兜底防重复写入）。
+     */
+    public static String paymentCreateEventId(String orderNo) {
+        return EVENT_ID_PREFIX_PAYMENT_CREATE + orderNo;
+    }
+
+    /**
+     * 支付超时事件 ID（按订单号唯一）。
+     */
+    public static String paymentTimeoutEventId(String orderNo) {
+        return EVENT_ID_PREFIX_TIMEOUT + orderNo;
     }
 }

@@ -286,13 +286,23 @@ CREATE TABLE outbox_message
 --    Try: inventory freezes stock (reserved_qty += q, reservation status 0 FROZEN),
 --    then order rows are inserted locally (status 10 待库存).
 --    Confirm: reservation 0 -> 1 (pre-occupation completed, no stock deduction);
---    order 10 -> 20 待支付, and a payment-timeout event is appended to outbox_message
---    with next_retry_at = payment_deadline (30 min). Cancel: order -> 60 已取消.
+--    order 10 -> 20 待支付, and two outbox events are appended in the same local tx:
+--      ORDER_PAYMENT_CREATE  next_retry_at = now          -> topic trade-order-payment-create
+--      ORDER_PAYMENT_TIMEOUT next_retry_at = payment_deadline (30 min) -> trade-order-timeout
+--    Cancel: order -> 60 已取消.
 --    All TCC branches use the framework fence (tcc_fence_log), no manual
 --    empty-rollback/suspension/retry-idempotency handling in business code.
--- 8. Timeout auto-cancel: dispatcher scans outbox_message due rows
---    (status IN (0,3) AND next_retry_at <= now) and publishes to Kafka;
---    consumers re-check order is still 20 待支付 before closing.
+-- 8. Outbox dispatch: dispatcher scans outbox_message due rows
+--    (status IN (0,3) AND next_retry_at <= now) and publishes to Kafka by event_type.
+--    Delayed events rely on the scanner (Kafka has no native delay message);
+--    payment-timeout consumers re-check order is still 20 待支付 before closing.
+-- 9. Cancellation engine: user/shop/platform/timeout share one flow.
+--    Unpaid: close payment (if a payment record exists) -> confirm unpaid ->
+--    release reservation -> 70 已关闭.
+--    Paid: full remaining refund via Pay -> independent stock-in compensation
+--    (never RELEASE a DEDUCTED reservation) -> 60 已取消.
+--    SKU-level partial refund keeps the main status and is idempotent by refund_no
+--    stored in order_payment_record.last_refund_no.
 
 -- Seata TCC fence log（框架维护：防空回滚/防悬挂/二阶段幂等，禁止业务代码直写）
 CREATE TABLE tcc_fence_log

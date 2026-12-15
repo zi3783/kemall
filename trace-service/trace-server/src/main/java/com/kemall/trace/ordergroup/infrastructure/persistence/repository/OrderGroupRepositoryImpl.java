@@ -1,5 +1,7 @@
 package com.kemall.trace.ordergroup.infrastructure.persistence.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.kemall.trace.order.domain.model.CancelStatus;
 import com.kemall.trace.order.domain.model.CancelTriggerSource;
 import com.kemall.trace.order.domain.model.OrderAmount;
@@ -62,6 +64,18 @@ public class OrderGroupRepositoryImpl implements OrderGroupRepository {
     @Override
     public Optional<TradeOrderGroup> findByIdForUpdate(long tenantId, long groupId) {
         return Optional.ofNullable(groupMapper.selectByIdForUpdate(tenantId, groupId)).map(this::toDomain);
+    }
+
+    @Override
+    public PageSlice pageByUser(long tenantId, long userId, long page, long size) {
+        Page<TradeOrderGroupPO> mpPage = new Page<>(page, size);
+        Page<TradeOrderGroupPO> result = groupMapper.selectPage(mpPage,
+                Wrappers.<TradeOrderGroupPO>lambdaQuery()
+                        .eq(TradeOrderGroupPO::getTenantId, tenantId)
+                        .eq(TradeOrderGroupPO::getUserId, userId)
+                        .orderByDesc(TradeOrderGroupPO::getId));
+        return new PageSlice(result.getRecords().stream().map(this::toDomain).toList(),
+                result.getTotal());
     }
 
     private TradeOrderGroupPO toPO(TradeOrderGroup group) {

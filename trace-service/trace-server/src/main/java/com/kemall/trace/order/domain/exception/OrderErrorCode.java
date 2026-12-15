@@ -40,6 +40,26 @@ public enum OrderErrorCode implements ErrorCode {
     ORDER_INVALID_ITEM(45025, "存在失效商品，禁止下单", 400),
 
     ORDER_UPSTREAM_RPC_FAILED(45026, "上游服务调用失败（购物车/商品/库存）", 502),
+
+    ORDER_REFUND_QUANTITY_INVALID(45051, "退款数量或商品明细非法", 400),
+
+    ORDER_REFUND_AMOUNT_EXCEEDED(45052, "退款金额超出剩余可退金额", 409),
+
+    ORDER_REFUND_RPC_FAILED(45053, "支付服务退款失败", 502),
+
+    ORDER_COMPENSATE_FAILED(45054, "库存补偿入库失败", 502),
+
+    ORDER_OWNERSHIP_INVALID(45055, "订单归属校验失败", 403),
+
+    ORDER_PAYMENT_CLOSE_FAILED(45056, "支付单关闭失败", 502),
+
+    ORDER_FULFILLMENT_STATE_INVALID(45061, "订单履约状态不允许该事件", 409),
+
+    ORDER_SHIPPED_EVENT_DUPLICATED(45062, "发货事件重复（幂等忽略）", 409),
+
+    ORDER_NOT_FULFILLING(45063, "订单不在履约中", 409),
+
+    ORDER_RECEIVED_EVENT_DUPLICATED(45064, "签收事件重复（幂等忽略）", 409),
     ;
 
     private final Integer code;

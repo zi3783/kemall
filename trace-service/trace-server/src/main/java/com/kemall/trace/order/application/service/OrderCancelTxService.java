@@ -1,0 +1,532 @@
+package com.kemall.trace.order.application.service;
+
+import com.baomidou.mybatisplus.core.toolkit.IdWorker;
+import com.kemall.trace.operation.domain.exception.OperationBusinessException;
+import com.kemall.trace.operation.domain.exception.OperationErrorCode;
+import com.kemall.trace.operation.domain.model.OperationStatus;
+import com.kemall.trace.operation.domain.model.OperationTriggerType;
+import com.kemall.trace.operation.domain.model.OrderOperation;
+import com.kemall.trace.operation.domain.model.OrderOperationType;
+import com.kemall.trace.operation.domain.repository.OrderOperationRepository;
+import com.kemall.trace.order.application.dto.CancelCommand;
+import com.kemall.trace.order.application.dto.RefundResult;
+import com.kemall.trace.order.domain.exception.OrderBusinessException;
+import com.kemall.trace.order.domain.exception.OrderErrorCode;
+import com.kemall.trace.order.domain.model.CancelStatus;
+import com.kemall.trace.order.domain.model.CancelTriggerSource;
+import com.kemall.trace.order.domain.model.OrderStatus;
+import com.kemall.trace.order.domain.model.OrderStatusLog;
+import com.kemall.trace.order.domain.model.OrderPaymentRecord;
+import com.kemall.trace.order.domain.model.PayStatus;
+import com.kemall.trace.order.domain.model.PaymentRecordStatus;
+import com.kemall.trace.order.domain.model.TradeOrder;
+import com.kemall.trace.order.domain.model.TradeOrderItem;
+import com.kemall.trace.order.domain.repository.OrderRepository;
+import com.kemall.trace.order.domain.repository.OrderStatusLogRepository;
+import com.kemall.trace.order.domain.service.CancelEligibilityPolicy;
+import com.kemall.trace.order.domain.service.RefundAmountCalculator;
+import com.kemall.trace.ordergroup.domain.exception.OrderGroupBusinessException;
+import com.kemall.trace.ordergroup.domain.exception.OrderGroupErrorCode;
+import com.kemall.trace.ordergroup.domain.model.OrderGroupChildSnapshot;
+import com.kemall.trace.ordergroup.domain.model.OrderGroupStatus;
+import com.kemall.trace.ordergroup.domain.model.TradeOrderGroup;
+import com.kemall.trace.ordergroup.domain.repository.OrderGroupRepository;
+import com.kemall.trace.ordergroup.domain.service.OrderGroupCancelPolicy;
+import com.kemall.trace.ordergroup.domain.service.OrderGroupStatusAggregator;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 取消/退款本地事务服务（只承载本地写库，RPC 一律在事务外由编排层执行）。
+ *
+ * <p>原因：Seata/DDL 实现约束 2 要求不跨 RPC 持有数据库事务；编排层按
+ * “本地事务 A → RPC → 本地事务 B” 组织，本服务提供其中的本地事务片段。</p>
+ */
+@Service
+@RequiredArgsConstructor
+public class OrderCancelTxService {
+
+    private final OrderRepository orderRepository;
+
+    private final OrderGroupRepository orderGroupRepository;
+
+    private final OrderOperationRepository operationRepository;
+
+    private final OrderStatusLogRepository statusLogRepository;
+
+    /**
+     * 子订单取消准备结果。
+     */
+    public record OrderCancelPrep(Long orderId, long shopId, boolean paid, long operationId,
+                                  Long orderGroupId, boolean alreadyCancelling) {
+    }
+
+    /**
+     * 组取消的子订单准备结果。
+     */
+    public record GroupChildPrep(String orderNo, long orderId, long shopId, boolean paid,
+                                 long operationId, boolean alreadyCancelling) {
+    }
+
+    /**
+     * 组取消准备结果。
+     */
+    public record GroupCancelPrep(Long groupId, String groupNo, List<GroupChildPrep> children) {
+    }
+
+    /**
+     * 退款准备结果。
+     */
+    public record RefundPrep(Long orderId, long shopId, long operationId) {
+    }
+
+    // ------------------------------------------------------------------
+    // 子订单取消
+    // ------------------------------------------------------------------
+
+    /**
+     * 本地事务 A：锁订单 → 资格预检 → 受理取消（→80）→ 操作记录（处理中）→ 状态日志。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public OrderCancelPrep prepareOrderCancel(long tenantId, CancelCommand command,
+                                              String requestHash, OrderOperation existing) {
+        TradeOrder order = orderRepository.findByOrderNoForUpdate(tenantId, command.getTargetNo())
+                .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
+                        Map.of("orderNo", command.getTargetNo())));
+        boolean alreadyCancelling = order.getStatus() == OrderStatus.CANCELLING;
+        OrderStatus fromStatus = order.getStatus();
+        if (!alreadyCancelling) {
+            CancelEligibilityPolicy.assertCancellable(order);
+            order.requestCancel(command.getSource(), command.getOperatorId(),
+                    command.getReasonType(), command.getReason(), LocalDateTime.now());
+        }
+        if (order.getCancelStatus() == CancelStatus.REQUESTED) {
+            order.markCancelProcessing();
+        }
+        orderRepository.update(order);
+
+        OrderOperation operation = upsertShopOperation(existing, tenantId, order, command.getTargetNo(),
+                OrderOperationType.CANCEL_ORDER, "OP-CANCEL-" + command.getTargetNo(),
+                command.getIdempotencyKey(), requestHash, null, command);
+
+        if (!alreadyCancelling) {
+            statusLogRepository.append(OrderStatusLog.forOrder(tenantId, order.getShopId(), order.getId(),
+                    fromStatus.code(), OrderStatus.CANCELLING.code(), operation.getId(),
+                    command.getSource().code(), command.getOperatorId(), "受理取消申请"));
+        }
+        return new OrderCancelPrep(order.getId(), order.getShopId(),
+                order.getAmount().paidAmount() > 0, operation.getId(),
+                order.getOrderGroupId(), alreadyCancelling);
+    }
+
+    /**
+     * 本地事务 B（未支付路径）：80 取消中 → 70 已关闭 + 操作成功 + 状态日志 + 组聚合。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void completeClosedAfterRelease(long tenantId, String orderNo, String idempotencyKey) {
+        TradeOrder order = orderRepository.findByOrderNoForUpdate(tenantId, orderNo)
+                .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
+                        Map.of("orderNo", orderNo)));
+        if (order.getStatus() == OrderStatus.CLOSED) {
+            markOperationSuccess(tenantId, OrderOperationType.CANCEL_ORDER, idempotencyKey,
+                    "CLOSED", "订单已关闭");
+            return;
+        }
+        if (order.getStatus() != OrderStatus.CANCELLING) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_STATUS_INVALID,
+                    Map.of("orderNo", orderNo, "status", String.valueOf(order.getStatus())));
+        }
+        order.confirmClosedAfterRelease(LocalDateTime.now());
+        orderRepository.update(order);
+
+        OrderOperation operation = findOperation(tenantId, OrderOperationType.CANCEL_ORDER, idempotencyKey);
+        statusLogRepository.append(OrderStatusLog.forOrder(tenantId, order.getShopId(), order.getId(),
+                OrderStatus.CANCELLING.code(), OrderStatus.CLOSED.code(), operation.getId(),
+                operatorTypeOf(order.getCancelRequestedByType()), order.getCancelRequestedBy(),
+                "未支付订单关闭，库存预占已释放"));
+        markOperationSuccess(tenantId, OrderOperationType.CANCEL_ORDER, idempotencyKey,
+                "CLOSED", "未支付订单关闭完成");
+        aggregateGroupIfPresent(tenantId, order.getOrderGroupId());
+    }
+
+    /**
+     * 失败恢复：cancel_status → 4 异常待恢复，操作记录置可重试失败。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void markCancelFailed(long tenantId, OrderOperationType operationType, String idempotencyKey,
+                                 String orderNo, String errorMessage) {
+        if (orderNo != null) {
+            orderRepository.findByOrderNoForUpdate(tenantId, orderNo).ifPresent(order -> {
+                try {
+                    order.markCancelFailed();
+                    orderRepository.update(order);
+                } catch (RuntimeException ignored) {
+                    // 状态已不允许标记失败（可能已成功），保持原状
+                }
+            });
+        }
+        try {
+            OrderOperation operation = findOperation(tenantId, operationType, idempotencyKey);
+            if (operation.getOperationStatus() == OperationStatus.PROCESSING) {
+                operation.markRetryableFailure("RETRYABLE_FAILURE", truncate(errorMessage));
+                operationRepository.update(operation);
+            }
+        } catch (OrderBusinessException | OperationBusinessException ignored) {
+            // 操作记录缺失或状态不允许，忽略
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 订单组取消
+    // ------------------------------------------------------------------
+
+    /**
+     * 本地事务 A（组）：锁组 → 子订单按 id 升序全量预检（all-or-nothing）
+     * → 组受理取消（→60）→ 各子订单受理取消（→80）→ 操作记录与状态日志。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public GroupCancelPrep prepareGroupCancel(long tenantId, CancelCommand command,
+                                              String requestHash, OrderOperation existing) {
+        TradeOrderGroup group = orderGroupRepository.findByGroupNoForUpdate(tenantId, command.getTargetNo())
+                .orElseThrow(() -> new OrderGroupBusinessException(OrderGroupErrorCode.GROUP_NOT_FOUND,
+                        Map.of("groupNo", command.getTargetNo())));
+        List<TradeOrder> children = orderRepository.findByGroupId(tenantId, group.getId())
+                .stream().sorted(Comparator.comparing(TradeOrder::getId)).toList();
+        if (children.isEmpty()) {
+            throw new OrderGroupBusinessException(OrderGroupErrorCode.GROUP_CHILDREN_REQUIRED);
+        }
+        boolean scopeMismatch = children.stream()
+                .anyMatch(c -> !Long.valueOf(tenantId).equals(c.getTenantId()));
+        if (scopeMismatch) {
+            throw new OrderGroupBusinessException(OrderGroupErrorCode.GROUP_CHILD_SCOPE_MISMATCH);
+        }
+
+        boolean alreadyCancelling = group.getStatus() == OrderGroupStatus.CANCELLING;
+        OrderGroupStatus groupFromStatus = group.getStatus();
+        if (!alreadyCancelling) {
+            OrderGroupCancelPolicy.assertGroupCancellable(group);
+            // all-or-nothing：任一子订单不可取消则整体拒绝
+            OrderGroupCancelPolicy.assertAllChildrenCancellable(children.stream()
+                    .map(c -> new OrderGroupChildSnapshot(c.getId(), c.getStatus(), c.getPayStatus(),
+                            c.getCancelStatus(), c.getAmount()))
+                    .toList());
+            group.requestCancel(command.getSource(), command.getOperatorId(),
+                    command.getReasonType(), command.getReason(), LocalDateTime.now());
+        }
+        if (group.getCancelStatus() == CancelStatus.REQUESTED) {
+            group.markCancelProcessing();
+        }
+        orderGroupRepository.update(group);
+
+        OrderOperation groupOperation = upsertGroupOperation(existing, tenantId, group,
+                command.getIdempotencyKey(), requestHash, command);
+        if (!alreadyCancelling) {
+            statusLogRepository.append(OrderStatusLog.forGroup(tenantId, group.getId(),
+                    groupFromStatus.code(), OrderGroupStatus.CANCELLING.code(),
+                    groupOperation.getId(), command.getSource().code(), command.getOperatorId(),
+                    "受理订单组取消申请"));
+        }
+
+        List<GroupChildPrep> preps = new ArrayList<>(children.size());
+        for (TradeOrder child : children) {
+            boolean childCancelling = child.getStatus() == OrderStatus.CANCELLING;
+            if (!childCancelling) {
+                child.requestCancel(command.getSource(), command.getOperatorId(),
+                        command.getReasonType(), command.getReason(), LocalDateTime.now());
+            }
+            if (child.getCancelStatus() == CancelStatus.REQUESTED) {
+                child.markCancelProcessing();
+            }
+            orderRepository.update(child);
+
+            String childKey = childKey(command.getIdempotencyKey(), child.getOrderNo());
+            // 重试场景复用既有子操作记录（uk_operation_idempotency 防重复插入）
+            OrderOperation childExisting = operationRepository.findByIdempotencyKey(
+                    tenantId, OrderOperationType.CANCEL_ORDER, childKey).orElse(null);
+            OrderOperation childOperation = upsertShopOperation(childExisting, tenantId, child,
+                    child.getOrderNo(), OrderOperationType.CANCEL_ORDER,
+                    "OP-CANCEL-" + child.getOrderNo(), childKey, requestHash,
+                    groupOperation.getId(), command);
+            preps.add(new GroupChildPrep(child.getOrderNo(), child.getId(), child.getShopId(),
+                    child.getAmount().paidAmount() > 0, childOperation.getId(), childCancelling));
+        }
+        return new GroupCancelPrep(group.getId(), group.getGroupNo(), preps);
+    }
+
+    /**
+     * 本地事务 B（组）：全部成功 → 70 已取消；否则 → 80 部分取消；组操作记录收尾。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void finishGroupCancel(long tenantId, String groupNo, String idempotencyKey,
+                                  boolean allSucceeded) {
+        TradeOrderGroup group = orderGroupRepository.findByGroupNoForUpdate(tenantId, groupNo)
+                .orElseThrow(() -> new OrderGroupBusinessException(OrderGroupErrorCode.GROUP_NOT_FOUND,
+                        Map.of("groupNo", groupNo)));
+        if (group.getStatus() == OrderGroupStatus.CANCELLING) {
+            if (allSucceeded) {
+                group.confirmCancelled(LocalDateTime.now());
+            } else {
+                group.confirmPartiallyCancelled(LocalDateTime.now());
+            }
+            orderGroupRepository.update(group);
+        }
+        OrderOperation operation = findOperation(tenantId, OrderOperationType.CANCEL_ORDER_GROUP, idempotencyKey);
+        operation.markSuccess(allSucceeded ? "CANCELLED" : "PARTIALLY_CANCELLED",
+                allSucceeded ? "订单组取消完成" : "订单组部分子订单取消失败");
+        operationRepository.update(operation);
+        statusLogRepository.append(OrderStatusLog.forGroup(tenantId, group.getId(),
+                OrderGroupStatus.CANCELLING.code(), group.getStatus().code(), operation.getId(),
+                operatorTypeOf(group.getCancelRequestedByType()), group.getCancelRequestedBy(),
+                allSucceeded ? "订单组取消完成" : "订单组部分取消"));
+    }
+
+    // ------------------------------------------------------------------
+    // 退款
+    // ------------------------------------------------------------------
+
+    /**
+     * 退款准备（本地事务）：校验可退状态 + 创建退款操作记录（处理中）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RefundPrep prepareRefund(long tenantId, String orderNo, String idempotencyKey,
+                                    String requestHash, CancelTriggerSource source, Long operatorId,
+                                    OrderOperation existing) {
+        TradeOrder order = orderRepository.findByOrderNoForUpdate(tenantId, orderNo)
+                .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
+                        Map.of("orderNo", orderNo)));
+        if (order.getStatus() != OrderStatus.PAID && order.getStatus() != OrderStatus.FULFILLING) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_STATUS_INVALID,
+                    Map.of("orderNo", orderNo, "status", String.valueOf(order.getStatus()),
+                            "phase", "refund"));
+        }
+        if (order.remainingRefundable() <= 0) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_AMOUNT_EXCEEDED,
+                    Map.of("orderNo", orderNo, "remainingRefundable", 0));
+        }
+        OrderOperation operation;
+        if (existing != null) {
+            restartIfNeeded(existing);
+            operation = existing;
+        } else {
+            operation = OrderOperation.start(IdWorker.getId(), tenantId, order.getShopId(), order.getId(),
+                    null, "OP-REFUND-" + orderNo, OrderOperationType.SHOP_OTHER,
+                    triggerTypeOf(source), idempotencyKey, requestHash, null,
+                    source.code(), operatorId);
+            operationRepository.save(operation);
+        }
+        return new RefundPrep(order.getId(), order.getShopId(), operation.getId());
+    }
+
+    /**
+     * 退款结果落库（本地事务）：明细退款 + 支付记录退款 + 订单金额累计；
+     * 退满时完成取消终态（→60）。同一退款单号重复落库幂等跳过。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RefundResult applyRefundResult(long tenantId, String orderNo,
+                                          List<RefundAmountCalculator.LineResult> lines,
+                                          String refundNo, long refundAmount, boolean completeCancel,
+                                          OrderOperationType operationType, String operationKey,
+                                          CancelTriggerSource source, Long operatorId,
+                                          Integer reasonType, String reason) {
+        TradeOrder order = orderRepository.findByOrderNoForUpdate(tenantId, orderNo)
+                .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
+                        Map.of("orderNo", orderNo)));
+        boolean alreadyApplied = order.getPaymentRecords() != null && refundNo != null
+                && order.getPaymentRecords().stream()
+                .anyMatch(record -> refundNo.equals(record.getLastRefundNo()));
+
+        if (!alreadyApplied) {
+            OrderStatus fromStatus = order.getStatus();
+            for (RefundAmountCalculator.LineResult line : lines) {
+                TradeOrderItem item = (order.getItems() == null ? List.<TradeOrderItem>of() : order.getItems())
+                        .stream()
+                        .filter(i -> i.getSkuId().equals(line.skuId()))
+                        .findFirst()
+                        .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_ITEM_INVALID,
+                                Map.of("skuId", String.valueOf(line.skuId()))));
+                item.applyRefund(line.quantity(), line.amount());
+            }
+            OrderPaymentRecord paymentRecord = latestRefundablePaymentRecord(order);
+            if (paymentRecord.getPaymentStatus() == PaymentRecordStatus.SUCCESS) {
+                paymentRecord.startRefund();
+            }
+            paymentRecord.applyRefund(refundNo, refundAmount);
+            order.applyRefundAmount(refundAmount);
+
+            if (completeCancel) {
+                if (order.getStatus() != OrderStatus.CANCELLING) {
+                    CancelEligibilityPolicy.assertCancellable(order);
+                    order.requestCancel(source, operatorId, reasonType, reason, LocalDateTime.now());
+                    order.markCancelProcessing();
+                }
+                order.confirmCancelledAfterRefund(LocalDateTime.now());
+            }
+            orderRepository.update(order);
+
+            statusLogRepository.append(OrderStatusLog.forOrder(tenantId, order.getShopId(), order.getId(),
+                    fromStatus.code(), order.getStatus().code(),
+                    findOperation(tenantId, operationType, operationKey).getId(),
+                    operatorTypeOf(source), operatorId,
+                    completeCancel ? "退款完成，订单取消" : "部分退款完成"));
+        }
+
+        markOperationSuccess(tenantId, operationType, operationKey, refundNo,
+                String.valueOf(refundAmount));
+        aggregateGroupIfPresent(tenantId, order.getOrderGroupId());
+
+        TradeOrder latest = orderRepository.findByOrderNo(tenantId, orderNo).orElse(order);
+        return RefundResult.builder()
+                .orderNo(orderNo)
+                .refundNo(refundNo)
+                .refundAmount(refundAmount)
+                .totalRefundedAmount(latest.getAmount().refundedAmount())
+                .fullyRefunded(latest.isFullyRefunded())
+                .status(latest.getStatus().code())
+                .build();
+    }
+
+    /**
+     * 无需退款即可完成取消（已退满或无可退金额时）：→ 60 已取消。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void completeCancelledWithoutRefund(long tenantId, String orderNo, String cancelKey,
+                                               CancelTriggerSource source, Long operatorId,
+                                               Integer reasonType, String reason) {
+        TradeOrder order = orderRepository.findByOrderNoForUpdate(tenantId, orderNo)
+                .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
+                        Map.of("orderNo", orderNo)));
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            markOperationSuccess(tenantId, OrderOperationType.CANCEL_ORDER, cancelKey,
+                    "CANCELLED", "订单已取消");
+            return;
+        }
+        if (order.getStatus() != OrderStatus.CANCELLING) {
+            CancelEligibilityPolicy.assertCancellable(order);
+            order.requestCancel(source, operatorId, reasonType, reason, LocalDateTime.now());
+            order.markCancelProcessing();
+        }
+        order.confirmCancelledAfterRefund(LocalDateTime.now());
+        orderRepository.update(order);
+        markOperationSuccess(tenantId, OrderOperationType.CANCEL_ORDER, cancelKey,
+                "CANCELLED", "订单取消完成");
+        aggregateGroupIfPresent(tenantId, order.getOrderGroupId());
+    }
+
+    // ------------------------------------------------------------------
+    // 内部
+    // ------------------------------------------------------------------
+
+    /**
+     * 取最近一次可退款的支付记录（成功/退款中/部分退款）。
+     */
+    private OrderPaymentRecord latestRefundablePaymentRecord(TradeOrder order) {
+        List<OrderPaymentRecord> records = order.getPaymentRecords() == null
+                ? List.of() : order.getPaymentRecords();
+        return records.stream()
+                .filter(OrderPaymentRecord::isRefundable)
+                .max(Comparator.comparingInt(r -> r.getPaymentAttemptNo() == null ? 0 : r.getPaymentAttemptNo()))
+                .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_RECORD_INVALID,
+                        Map.of("orderNo", String.valueOf(order.getOrderNo()))));
+    }
+
+    private OrderOperation upsertShopOperation(OrderOperation existing, long tenantId, TradeOrder order,
+                                               String orderNo, OrderOperationType type, String operationNo,
+                                               String idempotencyKey, String requestHash,
+                                               Long parentOperationId, CancelCommand command) {
+        if (existing != null) {
+            restartIfNeeded(existing);
+            return existing;
+        }
+        OrderOperation operation = OrderOperation.start(IdWorker.getId(), tenantId, order.getShopId(),
+                order.getId(), null, operationNo, type, triggerTypeOf(command.getSource()),
+                idempotencyKey, requestHash, parentOperationId,
+                command.getSource().code(), command.getOperatorId());
+        operationRepository.save(operation);
+        return operation;
+    }
+
+    private OrderOperation upsertGroupOperation(OrderOperation existing, long tenantId, TradeOrderGroup group,
+                                                String idempotencyKey, String requestHash,
+                                                CancelCommand command) {
+        if (existing != null) {
+            restartIfNeeded(existing);
+            return existing;
+        }
+        OrderOperation operation = OrderOperation.start(IdWorker.getId(), tenantId, 0L,
+                null, group.getId(), "OP-CANCEL-GROUP-" + group.getGroupNo(),
+                OrderOperationType.CANCEL_ORDER_GROUP, triggerTypeOf(command.getSource()),
+                idempotencyKey, requestHash, null, command.getSource().code(), command.getOperatorId());
+        operationRepository.save(operation);
+        return operation;
+    }
+
+    private void restartIfNeeded(OrderOperation operation) {
+        if (operation.getOperationStatus() == OperationStatus.RETRYABLE_FAILURE) {
+            operation.restartForRetry();
+            operationRepository.update(operation);
+        }
+    }
+
+    private OrderOperation findOperation(long tenantId, OrderOperationType type, String idempotencyKey) {
+        return operationRepository.findByIdempotencyKey(tenantId, type, idempotencyKey)
+                .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
+                        Map.of("rule", "operation missing", "idempotencyKey", idempotencyKey)));
+    }
+
+    private void markOperationSuccess(long tenantId, OrderOperationType type, String idempotencyKey,
+                                      String resultCode, String resultMessage) {
+        OrderOperation operation = findOperation(tenantId, type, idempotencyKey);
+        if (operation.getOperationStatus() != OperationStatus.SUCCESS) {
+            operation.markSuccess(resultCode, resultMessage);
+            operationRepository.update(operation);
+        }
+    }
+
+    private void aggregateGroupIfPresent(long tenantId, Long orderGroupId) {
+        if (orderGroupId == null) {
+            return;
+        }
+        TradeOrderGroup group = orderGroupRepository.findByIdForUpdate(tenantId, orderGroupId).orElse(null);
+        if (group == null) {
+            return;
+        }
+        List<TradeOrder> children = orderRepository.findByGroupId(tenantId, orderGroupId);
+        List<OrderGroupChildSnapshot> snapshots = children.stream()
+                .map(c -> new OrderGroupChildSnapshot(c.getId(), c.getStatus(), c.getPayStatus(),
+                        c.getCancelStatus(), c.getAmount()))
+                .toList();
+        group.applyAggregation(OrderGroupStatusAggregator.aggregate(snapshots));
+        orderGroupRepository.update(group);
+    }
+
+    private static OperationTriggerType triggerTypeOf(CancelTriggerSource source) {
+        return switch (source) {
+            case CONSUMER -> OperationTriggerType.USER;
+            case SHOP_MEMBER -> OperationTriggerType.MERCHANT;
+            case PLATFORM_OPERATOR -> OperationTriggerType.PLATFORM;
+            case SYSTEM -> OperationTriggerType.SYSTEM_TIMEOUT;
+        };
+    }
+
+    private static int operatorTypeOf(CancelTriggerSource source) {
+        return source == null ? CancelTriggerSource.SYSTEM.code() : source.code();
+    }
+
+    private static String childKey(String groupKey, String orderNo) {
+        return groupKey + ":" + orderNo;
+    }
+
+    private static String truncate(String message) {
+        if (message == null) {
+            return null;
+        }
+        return message.length() > 500 ? message.substring(0, 500) : message;
+    }
+}

@@ -108,6 +108,36 @@ public class TradeOrderItem {
     }
 
     /**
+     * 持久化重建：完整恢复含退款累计字段（create 会重置退款字段，不可用于重建）。
+     */
+    public static TradeOrderItem restore(Long id, Long tenantId, Long shopId, Long orderId,
+                                         Long spuId, Long skuId, String productName, String skuName,
+                                         String skuSpecJson, String mainImage,
+                                         Long quantity, Long refundedQuantity,
+                                         Long unitPrice, Long originalAmount, Long discountAmount,
+                                         Long payableAmount, Long refundedAmount) {
+        TradeOrderItem item = new TradeOrderItem();
+        item.id = id;
+        item.tenantId = tenantId;
+        item.shopId = shopId;
+        item.orderId = orderId;
+        item.spuId = spuId;
+        item.skuId = skuId;
+        item.productName = productName;
+        item.skuName = skuName;
+        item.skuSpecJson = skuSpecJson;
+        item.mainImage = mainImage;
+        item.quantity = quantity == null ? 0L : quantity;
+        item.refundedQuantity = refundedQuantity == null ? 0L : refundedQuantity;
+        item.unitPrice = unitPrice == null ? 0L : unitPrice;
+        item.originalAmount = originalAmount == null ? 0L : originalAmount;
+        item.discountAmount = discountAmount == null ? 0L : discountAmount;
+        item.payableAmount = payableAmount == null ? 0L : payableAmount;
+        item.refundedAmount = refundedAmount == null ? 0L : refundedAmount;
+        return item;
+    }
+
+    /**
      * 退款入账：数量与金额同步累加，不可超出已购范围。
      */
     public void applyRefund(long refundQuantity, long refundAmount) {

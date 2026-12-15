@@ -2,6 +2,7 @@ package com.kemall.trace.ordergroup.domain.repository;
 
 import com.kemall.trace.ordergroup.domain.model.TradeOrderGroup;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -29,4 +30,15 @@ public interface OrderGroupRepository {
      * 按主键加行锁查询（组聚合回写串行化）。
      */
     Optional<TradeOrderGroup> findByIdForUpdate(long tenantId, long groupId);
+
+    /**
+     * 分页结果切片。
+     */
+    record PageSlice(List<TradeOrderGroup> groups, long total) {
+    }
+
+    /**
+     * 消费者端订单组分页（按 id 降序：最新在前）。
+     */
+    PageSlice pageByUser(long tenantId, long userId, long page, long size);
 }

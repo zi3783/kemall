@@ -1,5 +1,7 @@
 package com.kemall.trace.outbox.application.job;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kemall.trace.outbox.domain.model.OutboxMessage;
 import com.kemall.trace.outbox.domain.repository.OutboxRepository;
 import com.kemall.trace.order.domain.model.TradeOrder;
@@ -39,7 +41,10 @@ public class OutboxDispatchJob {
 
     private static final int MAX_RETRY = 10;
 
-    /** 超时取消事件 topic */
+    /** 创建支付单事件 topic（pay-service 消费） */
+    public static final String TOPIC_ORDER_PAYMENT_CREATE = "trade-order-payment-create";
+
+    /** 超时取消事件 topic（trace-service 自身消费） */
     public static final String TOPIC_ORDER_PAYMENT_TIMEOUT = "trade-order-timeout";
 
     private final RedissonClient redissonClient;
@@ -49,6 +54,8 @@ public class OutboxDispatchJob {
     private final OrderRepository orderRepository;
 
     private final KafkaTemplate<String, String> kafkaTemplate;
+
+    private final ObjectMapper objectMapper;
 
     @Scheduled(fixedDelay = 30_000, initialDelay = 15_000)
     public void schedule() {
@@ -121,7 +128,11 @@ public class OutboxDispatchJob {
             return;
         }
         try {
-            orderRepository.findByOrderNo(message.getTenantId(), extractOrderNo(message))
+            String orderNo = extractOrderNo(message);
+            if (orderNo == null) {
+                return;
+            }
+            orderRepository.findByOrderNo(message.getTenantId(), orderNo)
                     .ifPresent(order -> {
                         order.markTimeoutMessageDispatched();
                         orderRepository.update(order);
@@ -132,12 +143,24 @@ public class OutboxDispatchJob {
         }
     }
 
+    /**
+     * 从事件载荷解析订单号（消除 eventId 前缀耦合；载荷缺失时返回 null 跳过回写）。
+     */
     private String extractOrderNo(OutboxMessage message) {
-        // eventId 约定：TIMEOUT-{orderNo}
-        return message.getEventId().substring("TIMEOUT-".length());
+        try {
+            JsonNode payload = objectMapper.readTree(message.getPayload());
+            String orderNo = payload.path("orderNo").asText(null);
+            return orderNo == null || orderNo.isBlank() ? null : orderNo;
+        } catch (Exception e) {
+            log.warn("[TRACE][OUTBOX] 解析事件载荷失败 eventId={}: {}", message.getEventId(), e.getMessage());
+            return null;
+        }
     }
 
     private String resolveTopic(String eventType) {
+        if (OutboxMessage.EVENT_ORDER_PAYMENT_CREATE.equals(eventType)) {
+            return TOPIC_ORDER_PAYMENT_CREATE;
+        }
         if (OutboxMessage.EVENT_ORDER_PAYMENT_TIMEOUT.equals(eventType)) {
             return TOPIC_ORDER_PAYMENT_TIMEOUT;
         }

@@ -2,6 +2,7 @@ package com.kemall.inventory.api.rpc;
 
 import com.kemall.inventory.api.rpc.dto.ReservationRpcInfo;
 import com.kemall.inventory.api.rpc.dto.ReserveStockRpcRequest;
+import com.kemall.inventory.api.rpc.dto.StockCompensateLineRpc;
 import com.kemall.inventory.api.rpc.dto.StockDetailRpcInfo;
 import com.kemall.inventory.api.rpc.dto.StockSummaryRpcInfo;
 
@@ -59,4 +60,17 @@ public interface InventoryOrderRpcService {
      * 幂等：同键同参重放返回首次结果；已释放/已过期按既有结果返回。</p>
      */
     ReservationRpcInfo releaseByOrder(String idempotencyKey, long tenantId, long shopId, String orderNo);
+
+    /**
+     * 按订单补偿入库（已支付订单退款成功后调用）。
+     *
+     * <p>仓库由 Provider 按该订单预占明细的分配快照定位（同 SKU 多仓按 warehouseId 升序消耗），
+     * 只累加实物在库量，不触碰预占量，也不迁移预占状态（幂等性由库存操作幂等键保证）。
+     * 因此禁止用本方法替代已扣减预占的释放。</p>
+     *
+     * @param idempotencyKey 幂等键（建议 = 订单号 + 退款批次号）
+     * @param lines          本次补偿的 SKU 与数量（与退款明细一致）
+     */
+    void compensate(String idempotencyKey, long tenantId, long shopId, String orderNo,
+                    List<StockCompensateLineRpc> lines);
 }

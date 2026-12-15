@@ -18,6 +18,8 @@ public enum OperationErrorCode implements ErrorCode {
     OPERATION_MANUAL_REQUIRED(45045, "该幂等键对应的操作需人工处理", 409),
 
     OPERATION_STATUS_INVALID(45046, "订单操作状态不允许该迁移", 409),
+
+    OPERATION_RECOVERY_REQUIRED(45047, "该操作处于异常待恢复状态，请以同幂等键重试", 409),
     ;
 
     private final Integer code;

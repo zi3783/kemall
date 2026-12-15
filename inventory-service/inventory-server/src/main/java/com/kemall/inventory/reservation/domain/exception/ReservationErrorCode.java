@@ -26,6 +26,12 @@ public enum ReservationErrorCode implements ErrorCode {
     RESERVATION_SHOP_REQUIRED(44069, "预占操作必须由店铺发起", 400),
 
     RESERVATION_REQUEST_INVALID(44070, "预占请求参数不合法", 400),
+
+    COMPENSATION_STATUS_INVALID(44071, "预占状态不允许补偿入库（须为已扣减）", 409),
+
+    COMPENSATION_QUANTITY_INVALID(44072, "补偿数量非法或超出预占明细数量", 400),
+
+    COMPENSATION_FAILED(44073, "补偿入库失败，请重试", 500),
     ;
 
     private final Integer code;

@@ -314,6 +314,41 @@ public class TradeOrder {
     }
 
     // ------------------------------------------------------------------
+    // 退款（SKU 维度，部分退款不改变主状态）
+    // ------------------------------------------------------------------
+
+    /**
+     * 退款入账：累计退款金额。允许 30 已支付 / 40 履约中（独立退款）
+     * 与 80 取消中（取消流程内的退款）。
+     *
+     * <p>部分退款不迁移主状态；退满全额后由 {@code confirmCancelledAfterRefund}
+     * 完成取消终态。</p>
+     */
+    public void applyRefundAmount(long refundDelta) {
+        if (this.status != OrderStatus.PAID && this.status != OrderStatus.FULFILLING
+                && this.status != OrderStatus.CANCELLING) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_STATUS_INVALID,
+                    Map.of("status", String.valueOf(this.status), "phase", "refund"));
+        }
+        this.amount = this.amount.applyRefund(refundDelta);
+    }
+
+    /**
+     * 剩余可退金额 = 实付 - 已退。
+     */
+    public long remainingRefundable() {
+        return this.amount.paidAmount() - this.amount.refundedAmount();
+    }
+
+    /**
+     * 是否已全额退款（实付 &gt; 0 且已退 == 实付）。
+     */
+    public boolean isFullyRefunded() {
+        return this.amount.paidAmount() > 0
+                && this.amount.refundedAmount() == this.amount.paidAmount();
+    }
+
+    // ------------------------------------------------------------------
     // 取消/关闭
     // ------------------------------------------------------------------
 
