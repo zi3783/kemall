@@ -21,6 +21,7 @@ CREATE TABLE trade_order_group
     payable_amount BIGINT NOT NULL DEFAULT 0,
     paid_amount BIGINT NOT NULL DEFAULT 0,
     refunded_amount BIGINT NOT NULL DEFAULT 0,
+    refunding_amount BIGINT NOT NULL DEFAULT 0 COMMENT '退款处理中金额',
     cancel_status TINYINT NOT NULL DEFAULT 0 COMMENT '0无1已申请2处理中3成功4异常待恢复',
     cancel_reason_type TINYINT NULL,
     cancel_reason VARCHAR(500) NULL,
@@ -40,7 +41,7 @@ CREATE TABLE trade_order_group
     CONSTRAINT chk_group_status CHECK (status IN (10, 20, 30, 40, 50, 60, 70, 80)),
     CONSTRAINT chk_group_pay CHECK (pay_status IN (0, 1, 2, 3, 4, 5)),
     CONSTRAINT chk_group_cancel CHECK (cancel_status IN (0, 1, 2, 3, 4)),
-    CONSTRAINT chk_group_amount CHECK (total_amount >= 0 AND discount_amount >= 0 AND payable_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0 AND refunded_amount <= paid_amount),
+    CONSTRAINT chk_group_amount CHECK (total_amount >= 0 AND discount_amount >= 0 AND payable_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0 AND refunding_amount >= 0 AND refunded_amount + refunding_amount <= paid_amount),
     CONSTRAINT chk_group_count CHECK (order_count >= 0)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '订单组';
 
@@ -62,6 +63,7 @@ CREATE TABLE trade_order
     payable_amount BIGINT NOT NULL DEFAULT 0,
     paid_amount BIGINT NOT NULL DEFAULT 0,
     refunded_amount BIGINT NOT NULL DEFAULT 0,
+    refunding_amount BIGINT NOT NULL DEFAULT 0 COMMENT '退款处理中金额',
     cancel_reason_type TINYINT NULL,
     cancel_reason VARCHAR(500) NULL,
     cancel_requested_by_type TINYINT NULL,
@@ -93,7 +95,7 @@ CREATE TABLE trade_order
     CONSTRAINT chk_order_fulfillment CHECK (fulfillment_status IN (0, 1, 2, 3)),
     CONSTRAINT chk_order_cancel CHECK (cancel_status IN (0, 1, 2, 3, 4)),
     CONSTRAINT chk_order_reservation CHECK (reservation_status IN (0, 1, 2, 3, 4, 5)),
-    CONSTRAINT chk_order_amount CHECK (total_amount >= 0 AND discount_amount >= 0 AND payable_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0 AND refunded_amount <= paid_amount)
+    CONSTRAINT chk_order_amount CHECK (total_amount >= 0 AND discount_amount >= 0 AND payable_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0 AND refunding_amount >= 0 AND refunded_amount + refunding_amount <= paid_amount)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '店铺子订单';
 
 CREATE TABLE trade_order_item
@@ -110,11 +112,13 @@ CREATE TABLE trade_order_item
     main_image VARCHAR(1024) NULL,
     quantity BIGINT NOT NULL,
     refunded_quantity BIGINT NOT NULL DEFAULT 0,
+    refunding_quantity BIGINT NOT NULL DEFAULT 0 COMMENT '退款处理中数量',
     unit_price BIGINT NOT NULL,
     original_amount BIGINT NOT NULL,
     discount_amount BIGINT NOT NULL DEFAULT 0,
     payable_amount BIGINT NOT NULL,
     refunded_amount BIGINT NOT NULL DEFAULT 0,
+    refunding_amount BIGINT NOT NULL DEFAULT 0 COMMENT '退款处理中金额',
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
     deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
@@ -123,8 +127,8 @@ CREATE TABLE trade_order_item
     KEY idx_item_shop_order(tenant_id, shop_id, order_id),
     KEY idx_item_sku(tenant_id, sku_id),
     CONSTRAINT fk_item_order FOREIGN KEY(tenant_id, shop_id, order_id) REFERENCES trade_order(tenant_id, shop_id, id),
-    CONSTRAINT chk_item_qty CHECK (quantity > 0 AND refunded_quantity >= 0 AND refunded_quantity <= quantity),
-    CONSTRAINT chk_item_amount CHECK (unit_price >= 0 AND original_amount >= 0 AND discount_amount >= 0 AND payable_amount >= 0 AND refunded_amount >= 0 AND refunded_amount <= payable_amount)
+    CONSTRAINT chk_item_qty CHECK (quantity > 0 AND refunded_quantity >= 0 AND refunding_quantity >= 0 AND refunded_quantity + refunding_quantity <= quantity),
+    CONSTRAINT chk_item_amount CHECK (unit_price >= 0 AND original_amount >= 0 AND discount_amount >= 0 AND payable_amount >= 0 AND refunded_amount >= 0 AND refunding_amount >= 0 AND refunded_amount + refunding_amount <= payable_amount)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '订单商品明细';
 
 CREATE TABLE order_discount
@@ -224,20 +228,85 @@ CREATE TABLE order_payment_record
     payment_amount BIGINT NOT NULL,
     paid_amount BIGINT NOT NULL DEFAULT 0,
     refunded_amount BIGINT NOT NULL DEFAULT 0,
+    refunding_amount BIGINT NOT NULL DEFAULT 0 COMMENT '退款处理中金额',
     payment_status TINYINT NOT NULL DEFAULT 0 COMMENT '0待支付1支付中2成功3关闭4失败5退款中6部分退款7已退款',
     paid_at DATETIME(3) NULL,
-    last_refund_no VARCHAR(64) NULL COMMENT 'Pay服务退款单号投影',
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
     deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
     PRIMARY KEY(id),
-    UNIQUE KEY uk_payment_no(tenant_id, payment_no),
     UNIQUE KEY uk_payment_attempt(tenant_id, order_id, payment_attempt_no),
+    UNIQUE KEY uk_payment_record_ref(tenant_id, shop_id, order_id, id),
     KEY idx_payment_order_status(tenant_id, order_id, payment_status),
     CONSTRAINT fk_payment_order FOREIGN KEY(tenant_id, shop_id, order_id) REFERENCES trade_order(tenant_id, shop_id, id),
     CONSTRAINT chk_payment_status CHECK (payment_status IN (0, 1, 2, 3, 4, 5, 6, 7)),
-    CONSTRAINT chk_payment_amount CHECK (payment_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0 AND refunded_amount <= paid_amount)
+    CONSTRAINT chk_payment_amount CHECK (payment_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0 AND refunding_amount >= 0 AND refunded_amount + refunding_amount <= paid_amount)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '订单支付关联记录';
+
+CREATE TABLE refund_order
+(
+    id BIGINT NOT NULL,
+    tenant_id BIGINT NOT NULL,
+    shop_id BIGINT NOT NULL,
+    order_id BIGINT NOT NULL,
+    order_payment_record_id BIGINT NOT NULL COMMENT 'Trade订单支付记录ID',
+    refund_no VARCHAR(64) NOT NULL COMMENT 'Trade退款业务单号',
+    pay_refund_no VARCHAR(64) NULL COMMENT 'Pay服务退款单号，仅作跨服务引用',
+    user_id BIGINT NOT NULL,
+    refund_type TINYINT NOT NULL DEFAULT 1 COMMENT '1商品部分退款2订单全额退款3订单取消退款',
+    refund_amount BIGINT NOT NULL,
+    currency CHAR(3) NOT NULL DEFAULT 'CNY',
+    status TINYINT NOT NULL DEFAULT 0 COMMENT '0申请中1审核通过2退款处理中3退款成功4退款失败5已关闭',
+    reason_type TINYINT NULL,
+    reason VARCHAR(500) NULL,
+    request_hash CHAR(64) NOT NULL COMMENT '退款请求摘要，用于幂等参数校验',
+    idempotency_key VARCHAR(128) NOT NULL COMMENT '退款业务请求幂等键',
+    applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    completed_at DATETIME(3) NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    deleted TINYINT NOT NULL DEFAULT 0,
+    PRIMARY KEY(id),
+    UNIQUE KEY uk_refund_no(tenant_id, refund_no),
+    UNIQUE KEY uk_pay_refund_no(tenant_id, pay_refund_no),
+    UNIQUE KEY uk_refund_idempotency(tenant_id, idempotency_key),
+    KEY idx_refund_order(tenant_id, shop_id, order_id, created_at),
+    KEY idx_refund_payment_record(tenant_id, order_payment_record_id, created_at),
+    KEY idx_refund_status(tenant_id, status, updated_at),
+    CONSTRAINT fk_refund_order FOREIGN KEY(tenant_id, shop_id, order_id) REFERENCES trade_order(tenant_id, shop_id, id),
+    CONSTRAINT fk_refund_payment_record FOREIGN KEY(tenant_id, shop_id, order_id, order_payment_record_id) REFERENCES order_payment_record(tenant_id, shop_id, order_id, id),
+    CONSTRAINT chk_refund_order_amount CHECK (refund_amount > 0),
+    CONSTRAINT chk_refund_order_type CHECK (refund_type IN (1, 2, 3)),
+    CONSTRAINT chk_refund_order_status CHECK (status IN (0, 1, 2, 3, 4, 5))
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '订单退款业务单';
+
+CREATE TABLE refund_order_item
+(
+    id BIGINT NOT NULL,
+    tenant_id BIGINT NOT NULL,
+    shop_id BIGINT NOT NULL,
+    order_id BIGINT NOT NULL,
+    refund_order_id BIGINT NOT NULL COMMENT 'Trade退款单ID',
+    order_item_id BIGINT NOT NULL COMMENT '原订单商品明细ID',
+    sku_id BIGINT NOT NULL,
+    product_name VARCHAR(255) NOT NULL,
+    sku_name VARCHAR(255) NOT NULL,
+    refund_quantity BIGINT NOT NULL COMMENT '本次申请退款数量',
+    unit_price BIGINT NOT NULL COMMENT '原始成交单价',
+    original_amount BIGINT NOT NULL COMMENT '原商品金额',
+    discount_amount BIGINT NOT NULL DEFAULT 0 COMMENT '本次退款分摊优惠金额',
+    refund_amount BIGINT NOT NULL COMMENT '本次商品实际退款金额',
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    PRIMARY KEY(id),
+    UNIQUE KEY uk_refund_order_item(tenant_id, refund_order_id, order_item_id),
+    KEY idx_refund_item_order(tenant_id, shop_id, order_id),
+    KEY idx_refund_item_original(tenant_id, order_item_id),
+    CONSTRAINT fk_refund_item_order FOREIGN KEY(tenant_id, shop_id, order_id) REFERENCES trade_order(tenant_id, shop_id, id),
+    CONSTRAINT fk_refund_item_refund FOREIGN KEY(refund_order_id) REFERENCES refund_order(id),
+    CONSTRAINT fk_refund_item_original FOREIGN KEY(order_item_id) REFERENCES trade_order_item(id),
+    CONSTRAINT chk_refund_item_quantity CHECK (refund_quantity > 0),
+    CONSTRAINT chk_refund_item_amount CHECK (unit_price >= 0 AND original_amount >= 0 AND discount_amount >= 0 AND refund_amount > 0 AND refund_amount <= original_amount)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '订单退款商品明细';
 
 CREATE TABLE outbox_message
 (
@@ -245,7 +314,7 @@ CREATE TABLE outbox_message
     event_id VARCHAR(64) NOT NULL,
     tenant_id BIGINT NOT NULL,
     shop_id BIGINT NOT NULL DEFAULT 0,
-    aggregate_type VARCHAR(32) NOT NULL COMMENT 'ORDER_GROUP / ORDER',
+    aggregate_type VARCHAR(32) NOT NULL COMMENT 'ORDER_GROUP / ORDER / REFUND',
     aggregate_id BIGINT NOT NULL,
     event_type VARCHAR(128) NOT NULL,
     event_version INT NOT NULL DEFAULT 1,
@@ -263,10 +332,10 @@ CREATE TABLE outbox_message
     KEY idx_outbox_dispatch(status, next_retry_at, created_at),
     KEY idx_outbox_aggregate(tenant_id, aggregate_type, aggregate_id, created_at),
     KEY idx_outbox_tenant_shop_dispatch(tenant_id, shop_id, status, next_retry_at),
-    CONSTRAINT chk_outbox_aggregate CHECK (aggregate_type IN ('ORDER_GROUP', 'ORDER')),
+    CONSTRAINT chk_outbox_aggregate CHECK (aggregate_type IN ('ORDER_GROUP', 'ORDER', 'REFUND')),
     CONSTRAINT chk_outbox_status CHECK (status IN (0, 1, 2, 3, 4)),
     CONSTRAINT chk_outbox_retry CHECK (retry_count >= 0),
-    CONSTRAINT chk_outbox_scope CHECK ((aggregate_type = 'ORDER_GROUP' AND shop_id = 0) OR (aggregate_type = 'ORDER' AND shop_id > 0))
+    CONSTRAINT chk_outbox_scope CHECK ((aggregate_type = 'ORDER_GROUP' AND shop_id = 0) OR (aggregate_type IN ('ORDER', 'REFUND') AND shop_id > 0))
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '事务消息Outbox';
 
 -- Important implementation constraints:
@@ -301,8 +370,13 @@ CREATE TABLE outbox_message
 --    release reservation -> 70 已关闭.
 --    Paid: full remaining refund via Pay -> independent stock-in compensation
 --    (never RELEASE a DEDUCTED reservation) -> 60 已取消.
---    SKU-level partial refund keeps the main status and is idempotent by refund_no
---    stored in order_payment_record.last_refund_no.
+--    SKU-level partial refund keeps the main status and is idempotent by
+--    refund_order (uk_refund_idempotency + request_hash).
+-- 10. Refund two-phase reservation: applying a refund moves quantity/amount
+--    from refundable into refunding_* columns first; only confirmed Pay refund
+--    success commits refunding_* -> refunded_*. On failure refunding_* is
+--    rolled back. refund_order carries the Trade-side refund business order
+--    (refund_no) with pay_refund_no as a cross-service reference only.
 
 -- Seata TCC fence log（框架维护：防空回滚/防悬挂/二阶段幂等，禁止业务代码直写）
 CREATE TABLE tcc_fence_log
