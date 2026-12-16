@@ -28,8 +28,6 @@ public class PaymentRecordResp {
 
     private LocalDateTime paidAt;
 
-    private String lastRefundNo;
-
     public static PaymentRecordResp from(OrderPaymentRecord record) {
         return PaymentRecordResp.builder()
                 .paymentNo(record.getPaymentNo())
@@ -38,8 +36,8 @@ public class PaymentRecordResp {
                 .paymentAmount(record.getPaymentAmount())
                 .paidAmount(record.getPaidAmount())
                 .refundedAmount(record.getRefundedAmount())
+                .refundingAmount(record.getRefundingAmount())
                 .paidAt(record.getPaidAt())
-                .lastRefundNo(record.getLastRefundNo())
                 .build();
     }
 }

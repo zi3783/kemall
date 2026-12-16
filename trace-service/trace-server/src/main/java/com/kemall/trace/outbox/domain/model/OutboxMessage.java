@@ -35,6 +35,9 @@ public class OutboxMessage {
 
     public static final String AGGREGATE_ORDER_GROUP = "ORDER_GROUP";
 
+    /** 聚合类型：退款单（DDL chk_outbox_aggregate 已扩展） */
+    public static final String AGGREGATE_REFUND = "REFUND";
+
     private Long id;
 
     /** 全局唯一事件 ID（幂等键，uk_outbox_event_id） */

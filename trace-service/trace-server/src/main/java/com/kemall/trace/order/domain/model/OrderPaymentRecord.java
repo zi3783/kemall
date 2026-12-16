@@ -9,7 +9,8 @@ import java.util.Map;
 /**
  * 订单支付关联记录（order_payment_record），TradeOrder 聚合内的实体。
  *
- * <p>{@code paymentNo} / {@code lastRefundNo} 为 Pay 服务跨服务单号投影。
+ * <p>{@code paymentNo} 为 Pay 服务跨服务单号投影；退款幂等由 refund_order
+ * （uk_refund_idempotency）承担，本实体不再保存退款单号。
  * 同一订单多次支付尝试以 {@code paymentAttemptNo} 区分（对应唯一键）。</p>
  */
 public class OrderPaymentRecord {
@@ -37,12 +38,12 @@ public class OrderPaymentRecord {
     /** 已退款金额（分） */
     private Long refundedAmount;
 
+    /** 退款处理中金额（分），Pay 侧退款预占的同步投影 */
+    private Long refundingAmount;
+
     private PaymentRecordStatus paymentStatus;
 
     private LocalDateTime paidAt;
-
-    /** Pay 服务最近一次退款单号投影 */
-    private String lastRefundNo;
 
     private LocalDateTime createdAt;
 
@@ -64,6 +65,7 @@ public class OrderPaymentRecord {
         record.paymentAmount = paymentAmount;
         record.paidAmount = 0L;
         record.refundedAmount = 0L;
+        record.refundingAmount = 0L;
         record.paymentStatus = PaymentRecordStatus.UNPAID;
         return record;
     }
@@ -115,14 +117,14 @@ public class OrderPaymentRecord {
 
     /**
      * 退款结果回写：5/6 → 6 部分退款 / 7 已退款（按累计退款额判定）。
+     * 退款单号幂等由 refund_order 层承担。
      */
-    public void applyRefund(String refundNo, long refundAmount) {
+    public void applyRefund(long refundAmount) {
         assertStatus(PaymentRecordStatus.REFUNDING, PaymentRecordStatus.PARTIALLY_REFUNDED);
         if (refundAmount <= 0 || refundedAmount + refundAmount > paidAmount) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_EXCEED_LIMIT);
         }
         this.refundedAmount += refundAmount;
-        this.lastRefundNo = refundNo;
         this.paymentStatus = refundedAmount == paidAmount
                 ? PaymentRecordStatus.REFUNDED
                 : PaymentRecordStatus.PARTIALLY_REFUNDED;
@@ -134,8 +136,8 @@ public class OrderPaymentRecord {
     public static OrderPaymentRecord restore(Long id, Long tenantId, Long shopId, Long orderId,
                                             String paymentNo, Integer paymentAttemptNo,
                                             Long paymentAmount, Long paidAmount, Long refundedAmount,
-                                            Integer paymentStatus, LocalDateTime paidAt,
-                                            String lastRefundNo) {
+                                            Long refundingAmount, Integer paymentStatus,
+                                            LocalDateTime paidAt) {
         OrderPaymentRecord record = new OrderPaymentRecord();
         record.id = id;
         record.tenantId = tenantId;
@@ -146,9 +148,9 @@ public class OrderPaymentRecord {
         record.paymentAmount = paymentAmount == null ? 0L : paymentAmount;
         record.paidAmount = paidAmount == null ? 0L : paidAmount;
         record.refundedAmount = refundedAmount == null ? 0L : refundedAmount;
+        record.refundingAmount = refundingAmount == null ? 0L : refundingAmount;
         record.paymentStatus = PaymentRecordStatus.fromCode(paymentStatus);
         record.paidAt = paidAt;
-        record.lastRefundNo = lastRefundNo;
         return record;
     }
 
@@ -208,16 +210,16 @@ public class OrderPaymentRecord {
         return refundedAmount;
     }
 
+    public Long getRefundingAmount() {
+        return refundingAmount;
+    }
+
     public PaymentRecordStatus getPaymentStatus() {
         return paymentStatus;
     }
 
     public LocalDateTime getPaidAt() {
         return paidAt;
-    }
-
-    public String getLastRefundNo() {
-        return lastRefundNo;
     }
 
     public LocalDateTime getCreatedAt() {

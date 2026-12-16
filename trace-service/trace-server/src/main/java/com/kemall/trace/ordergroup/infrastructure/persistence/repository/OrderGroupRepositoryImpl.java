@@ -94,6 +94,7 @@ public class OrderGroupRepositoryImpl implements OrderGroupRepository {
         po.setPayableAmount(amount.payableAmount());
         po.setPaidAmount(amount.paidAmount());
         po.setRefundedAmount(amount.refundedAmount());
+        po.setRefundingAmount(amount.refundingAmount());
         po.setCancelStatus(group.getCancelStatus() == null ? null : group.getCancelStatus().code());
         po.setCancelReasonType(group.getCancelReasonType());
         po.setCancelReason(group.getCancelReason());
@@ -117,7 +118,8 @@ public class OrderGroupRepositoryImpl implements OrderGroupRepository {
                 .payStatus(PayStatus.fromCode(po.getPayStatus()))
                 .orderCount(po.getOrderCount())
                 .amount(OrderAmount.ofParts(po.getTotalAmount(), po.getDiscountAmount(),
-                        po.getPayableAmount(), po.getPaidAmount(), po.getRefundedAmount()))
+                        po.getPayableAmount(), po.getPaidAmount(), po.getRefundedAmount(),
+                        po.getRefundingAmount()))
                 .cancelStatus(CancelStatus.fromCode(po.getCancelStatus()))
                 .cancelReasonType(po.getCancelReasonType())
                 .cancelReason(po.getCancelReason())

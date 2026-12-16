@@ -36,6 +36,8 @@ public class TradeOrderItemPO extends BasePO {
 
     private Long refundedQuantity;
 
+    private Long refundingQuantity;
+
     private Long unitPrice;
 
     private Long originalAmount;
@@ -45,6 +47,8 @@ public class TradeOrderItemPO extends BasePO {
     private Long payableAmount;
 
     private Long refundedAmount;
+
+    private Long refundingAmount;
 
     @TableLogic
     private Integer deleted;

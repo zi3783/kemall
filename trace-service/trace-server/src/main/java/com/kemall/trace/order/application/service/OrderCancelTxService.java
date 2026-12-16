@@ -338,9 +338,11 @@ public class OrderCancelTxService {
         TradeOrder order = orderRepository.findByOrderNoForUpdate(tenantId, orderNo)
                 .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
                         Map.of("orderNo", orderNo)));
-        boolean alreadyApplied = order.getPaymentRecords() != null && refundNo != null
-                && order.getPaymentRecords().stream()
-                .anyMatch(record -> refundNo.equals(record.getLastRefundNo()));
+        // 退款落库幂等：操作记录已 SUCCESS 即视为已落库（refund_order 幂等由退款子域承担）
+        boolean alreadyApplied = operationRepository
+                .findByIdempotencyKey(tenantId, operationType, operationKey)
+                .map(op -> op.getOperationStatus() == OperationStatus.SUCCESS)
+                .orElse(false);
 
         if (!alreadyApplied) {
             OrderStatus fromStatus = order.getStatus();
@@ -357,7 +359,7 @@ public class OrderCancelTxService {
             if (paymentRecord.getPaymentStatus() == PaymentRecordStatus.SUCCESS) {
                 paymentRecord.startRefund();
             }
-            paymentRecord.applyRefund(refundNo, refundAmount);
+            paymentRecord.applyRefund(refundAmount);
             order.applyRefundAmount(refundAmount);
 
             if (completeCancel) {

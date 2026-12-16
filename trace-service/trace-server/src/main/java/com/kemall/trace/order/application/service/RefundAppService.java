@@ -164,6 +164,9 @@ public class RefundAppService {
         request.setOrderId(order.getId());
         request.setOrderNo(order.getOrderNo());
         request.setPaymentNo(record.getPaymentNo());
+        // TODO 退款子域建模后回填：refund_order.id / refund_no（Pay 按 (tenant_id, trade_refund_order_id) 唯一）
+        request.setTradeRefundOrderId(null);
+        request.setTradeRefundNo(null);
         request.setRefundAmount(refundAmount);
         request.setCurrency(order.getCurrency());
         request.setReason(reason);
@@ -176,7 +179,8 @@ public class RefundAppService {
             throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_RPC_FAILED,
                     Map.of("orderNo", order.getOrderNo(), "reason", String.valueOf(e.getMessage())));
         }
-        if (info == null || !Integer.valueOf(1).equals(info.getRefundStatus())) {
+        if (info == null || !Integer.valueOf(2).equals(info.getRefundStatus())) {
+            // Pay 字典：仅 2=退款成功；0/1/5 结果未知须同键重放，3/4 明确失败
             throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_RPC_FAILED,
                     Map.of("orderNo", order.getOrderNo(),
                             "refundStatus", String.valueOf(info == null ? null : info.getRefundStatus())));
@@ -185,16 +189,10 @@ public class RefundAppService {
     }
 
     /**
-     * 库存补偿入库：同一退款单号已落库则跳过（幂等），否则按退款明细执行独立入库。
+     * 库存补偿入库：幂等由补偿幂等键（COMPENSATE:{key}）保证，重复调用返回首次结果。
      */
     private void compensateIfNeeded(TradeOrder order, String key,
                                     List<RefundAmountCalculator.LineResult> results, String refundNo) {
-        boolean alreadyApplied = order.getPaymentRecords() != null && refundNo != null
-                && order.getPaymentRecords().stream()
-                .anyMatch(record -> refundNo.equals(record.getLastRefundNo()));
-        if (alreadyApplied) {
-            return;
-        }
         List<StockCompensateLineRpc> lines = results.stream().map(result -> {
             StockCompensateLineRpc line = new StockCompensateLineRpc();
             line.setSkuId(result.skuId());

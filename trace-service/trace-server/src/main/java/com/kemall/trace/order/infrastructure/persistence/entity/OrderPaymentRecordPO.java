@@ -32,11 +32,11 @@ public class OrderPaymentRecordPO extends BasePO {
 
     private Long refundedAmount;
 
+    private Long refundingAmount;
+
     private Integer paymentStatus;
 
     private LocalDateTime paidAt;
-
-    private String lastRefundNo;
 
     @TableLogic
     private Integer deleted;

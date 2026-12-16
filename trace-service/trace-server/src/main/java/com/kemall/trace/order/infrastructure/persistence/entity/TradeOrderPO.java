@@ -48,6 +48,8 @@ public class TradeOrderPO extends BasePO {
 
     private Long refundedAmount;
 
+    private Long refundingAmount;
+
     private Integer cancelReasonType;
 
     private String cancelReason;

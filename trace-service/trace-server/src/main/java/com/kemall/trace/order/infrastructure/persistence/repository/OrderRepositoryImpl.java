@@ -86,7 +86,9 @@ public class OrderRepositoryImpl implements OrderRepository {
                                     .eq(TradeOrderItemPO::getId, item.getId())
                                     .eq(TradeOrderItemPO::getTenantId, order.getTenantId())
                                     .set(TradeOrderItemPO::getRefundedQuantity, item.getRefundedQuantity())
-                                    .set(TradeOrderItemPO::getRefundedAmount, item.getRefundedAmount())));
+                                    .set(TradeOrderItemPO::getRefundingQuantity, item.getRefundingQuantity())
+                                    .set(TradeOrderItemPO::getRefundedAmount, item.getRefundedAmount())
+                                    .set(TradeOrderItemPO::getRefundingAmount, item.getRefundingAmount())));
         }
         // 支付记录只更新支付/退款累计列，按主键升序
         if (order.getPaymentRecords() != null) {
@@ -101,8 +103,8 @@ public class OrderRepositoryImpl implements OrderRepository {
                                             record.getPaymentStatus() == null ? null : record.getPaymentStatus().code())
                                     .set(OrderPaymentRecordPO::getPaidAmount, record.getPaidAmount())
                                     .set(OrderPaymentRecordPO::getRefundedAmount, record.getRefundedAmount())
-                                    .set(OrderPaymentRecordPO::getPaidAt, record.getPaidAt())
-                                    .set(OrderPaymentRecordPO::getLastRefundNo, record.getLastRefundNo())));
+                                    .set(OrderPaymentRecordPO::getRefundingAmount, record.getRefundingAmount())
+                                    .set(OrderPaymentRecordPO::getPaidAt, record.getPaidAt())));
         }
     }
 
@@ -219,6 +221,7 @@ public class OrderRepositoryImpl implements OrderRepository {
         po.setPayableAmount(amount.payableAmount());
         po.setPaidAmount(amount.paidAmount());
         po.setRefundedAmount(amount.refundedAmount());
+        po.setRefundingAmount(amount.refundingAmount());
         po.setCancelReasonType(order.getCancelReasonType());
         po.setCancelReason(order.getCancelReason());
         po.setCancelRequestedByType(order.getCancelRequestedByType() == null
@@ -252,7 +255,8 @@ public class OrderRepositoryImpl implements OrderRepository {
                 .fulfillmentStatus(FulfillmentStatus.fromCode(po.getFulfillmentStatus()))
                 .cancelStatus(CancelStatus.fromCode(po.getCancelStatus()))
                 .amount(OrderAmount.ofParts(po.getTotalAmount(), po.getDiscountAmount(),
-                        po.getPayableAmount(), po.getPaidAmount(), po.getRefundedAmount()))
+                        po.getPayableAmount(), po.getPaidAmount(), po.getRefundedAmount(),
+                        po.getRefundingAmount()))
                 .cancelReasonType(po.getCancelReasonType())
                 .cancelReason(po.getCancelReason())
                 .cancelRequestedByType(po.getCancelRequestedByType() == null
@@ -286,20 +290,23 @@ public class OrderRepositoryImpl implements OrderRepository {
         po.setMainImage(item.getMainImage());
         po.setQuantity(item.getQuantity());
         po.setRefundedQuantity(item.getRefundedQuantity());
+        po.setRefundingQuantity(item.getRefundingQuantity());
         po.setUnitPrice(item.getUnitPrice());
         po.setOriginalAmount(item.getOriginalAmount());
         po.setDiscountAmount(item.getDiscountAmount());
         po.setPayableAmount(item.getPayableAmount());
         po.setRefundedAmount(item.getRefundedAmount());
+        po.setRefundingAmount(item.getRefundingAmount());
         return po;
     }
 
     private TradeOrderItem toDomain(TradeOrderItemPO po) {
         return TradeOrderItem.restore(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
                 po.getSpuId(), po.getSkuId(), po.getProductName(), po.getSkuName(),
-                po.getSkuSpecJson(), po.getMainImage(), po.getQuantity(), po.getRefundedQuantity(),
+                po.getSkuSpecJson(), po.getMainImage(), po.getQuantity(),
+                po.getRefundedQuantity(), po.getRefundingQuantity(),
                 po.getUnitPrice(), po.getOriginalAmount(), po.getDiscountAmount(),
-                po.getPayableAmount(), po.getRefundedAmount());
+                po.getPayableAmount(), po.getRefundedAmount(), po.getRefundingAmount());
     }
 
     private OrderDiscountPO toPO(OrderDiscount discount) {
@@ -327,6 +334,6 @@ public class OrderRepositoryImpl implements OrderRepository {
     private OrderPaymentRecord toDomain(OrderPaymentRecordPO po) {
         return OrderPaymentRecord.restore(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
                 po.getPaymentNo(), po.getPaymentAttemptNo(), po.getPaymentAmount(), po.getPaidAmount(),
-                po.getRefundedAmount(), po.getPaymentStatus(), po.getPaidAt(), po.getLastRefundNo());
+                po.getRefundedAmount(), po.getRefundingAmount(), po.getPaymentStatus(), po.getPaidAt());
     }
 }

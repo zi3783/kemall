@@ -46,6 +46,9 @@ public class TradeOrderItem {
     /** 已退款数量 */
     private Long refundedQuantity;
 
+    /** 退款处理中数量（退款预占，与 refundedQuantity 合计不可超 quantity） */
+    private Long refundingQuantity;
+
     /** 单价（分） */
     private Long unitPrice;
 
@@ -60,6 +63,9 @@ public class TradeOrderItem {
 
     /** 已退款金额（分） */
     private Long refundedAmount;
+
+    /** 退款处理中金额（分），与 refundedAmount 合计不可超 payableAmount */
+    private Long refundingAmount;
 
     private LocalDateTime createdAt;
 
@@ -99,11 +105,13 @@ public class TradeOrderItem {
         item.mainImage = mainImage;
         item.quantity = quantity;
         item.refundedQuantity = 0L;
+        item.refundingQuantity = 0L;
         item.unitPrice = unitPrice;
         item.originalAmount = originalAmount;
         item.discountAmount = discountAmount;
         item.payableAmount = payableAmount;
         item.refundedAmount = 0L;
+        item.refundingAmount = 0L;
         return item;
     }
 
@@ -113,9 +121,9 @@ public class TradeOrderItem {
     public static TradeOrderItem restore(Long id, Long tenantId, Long shopId, Long orderId,
                                          Long spuId, Long skuId, String productName, String skuName,
                                          String skuSpecJson, String mainImage,
-                                         Long quantity, Long refundedQuantity,
+                                         Long quantity, Long refundedQuantity, Long refundingQuantity,
                                          Long unitPrice, Long originalAmount, Long discountAmount,
-                                         Long payableAmount, Long refundedAmount) {
+                                         Long payableAmount, Long refundedAmount, Long refundingAmount) {
         TradeOrderItem item = new TradeOrderItem();
         item.id = id;
         item.tenantId = tenantId;
@@ -129,11 +137,13 @@ public class TradeOrderItem {
         item.mainImage = mainImage;
         item.quantity = quantity == null ? 0L : quantity;
         item.refundedQuantity = refundedQuantity == null ? 0L : refundedQuantity;
+        item.refundingQuantity = refundingQuantity == null ? 0L : refundingQuantity;
         item.unitPrice = unitPrice == null ? 0L : unitPrice;
         item.originalAmount = originalAmount == null ? 0L : originalAmount;
         item.discountAmount = discountAmount == null ? 0L : discountAmount;
         item.payableAmount = payableAmount == null ? 0L : payableAmount;
         item.refundedAmount = refundedAmount == null ? 0L : refundedAmount;
+        item.refundingAmount = refundingAmount == null ? 0L : refundingAmount;
         return item;
     }
 
@@ -201,6 +211,10 @@ public class TradeOrderItem {
         return refundedQuantity;
     }
 
+    public Long getRefundingQuantity() {
+        return refundingQuantity;
+    }
+
     public Long getUnitPrice() {
         return unitPrice;
     }
@@ -219,6 +233,10 @@ public class TradeOrderItem {
 
     public Long getRefundedAmount() {
         return refundedAmount;
+    }
+
+    public Long getRefundingAmount() {
+        return refundingAmount;
     }
 
     public LocalDateTime getCreatedAt() {
