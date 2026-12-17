@@ -17,7 +17,7 @@ public class PaymentRecordResp {
 
     private Integer paymentAttemptNo;
 
-    /** 0待支付 1支付中 2成功 3关闭 4失败 5退款中 6部分退款 7已退款 */
+    /** 0待支付 1支付中 2成功 3关闭 4失败 5退款中 6部分退款 7已退款 8支付单创建中 */
     private Integer paymentStatus;
 
     private Long paymentAmount;
@@ -25,6 +25,9 @@ public class PaymentRecordResp {
     private Long paidAmount;
 
     private Long refundedAmount;
+
+    /** 退款处理中金额（分） */
+    private Long refundingAmount;
 
     private LocalDateTime paidAt;
 

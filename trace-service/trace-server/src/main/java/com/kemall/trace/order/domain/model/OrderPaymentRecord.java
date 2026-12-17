@@ -71,6 +71,37 @@ public class OrderPaymentRecord {
     }
 
     /**
+     * 创建支付占位记录（下单 Confirm 阶段，与订单 10→20 同一本地事务）。
+     *
+     * <p>占位态 8「支付单创建中」paymentNo 为空：取消/超时流程因此总能读到一条支付记录，
+     * 不必等待 Pay 侧支付单创建完成，也不需要靠时间窗口判断「支付单是否已创建」。
+     * 由 {@code PAYMENT_CREATED} 事件按订单号 + 支付尝试序号终结。</p>
+     */
+    public static OrderPaymentRecord createPlaceholder(Long id, Long tenantId, Long shopId, Long orderId,
+                                                       int paymentAttemptNo, long paymentAmount) {
+        OrderPaymentRecord record = create(id, tenantId, shopId, orderId, null, paymentAttemptNo, paymentAmount);
+        record.paymentStatus = PaymentRecordStatus.CREATE_PENDING;
+        return record;
+    }
+
+    /**
+     * 支付单创建结果回写（终结 8 占位）：绑定 Pay 支付单号并写入投影状态。
+     *
+     * @param target 由 Pay 支付单状态投影：4已关闭 → 3关闭；其余 → 0待支付
+     * @return true 本次完成终结；false 表示记录已被关单/支付链路推进（重复事件幂等忽略）
+     */
+    public boolean completePlaceholder(String paymentNo, PaymentRecordStatus target) {
+        if (this.paymentStatus != PaymentRecordStatus.CREATE_PENDING) {
+            return false;
+        }
+        if (paymentNo != null && !paymentNo.isBlank()) {
+            this.paymentNo = paymentNo;
+        }
+        this.paymentStatus = target;
+        return true;
+    }
+
+    /**
      * 进入支付中：0 待支付 → 1 支付中。
      */
     public void markCharging() {
@@ -192,6 +223,10 @@ public class OrderPaymentRecord {
 
     public String getPaymentNo() {
         return paymentNo;
+    }
+
+    public void setPaymentNo(String paymentNo) {
+        this.paymentNo = paymentNo;
     }
 
     public Integer getPaymentAttemptNo() {

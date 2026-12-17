@@ -229,7 +229,7 @@ CREATE TABLE order_payment_record
     paid_amount BIGINT NOT NULL DEFAULT 0,
     refunded_amount BIGINT NOT NULL DEFAULT 0,
     refunding_amount BIGINT NOT NULL DEFAULT 0 COMMENT '退款处理中金额',
-    payment_status TINYINT NOT NULL DEFAULT 0 COMMENT '0待支付1支付中2成功3关闭4失败5退款中6部分退款7已退款',
+    payment_status TINYINT NOT NULL DEFAULT 0 COMMENT '0待支付1支付中2成功3关闭4失败5退款中6部分退款7已退款8支付单创建中',
     paid_at DATETIME(3) NULL,
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
@@ -239,7 +239,7 @@ CREATE TABLE order_payment_record
     UNIQUE KEY uk_payment_record_ref(tenant_id, shop_id, order_id, id),
     KEY idx_payment_order_status(tenant_id, order_id, payment_status),
     CONSTRAINT fk_payment_order FOREIGN KEY(tenant_id, shop_id, order_id) REFERENCES trade_order(tenant_id, shop_id, id),
-    CONSTRAINT chk_payment_status CHECK (payment_status IN (0, 1, 2, 3, 4, 5, 6, 7)),
+    CONSTRAINT chk_payment_status CHECK (payment_status IN (0, 1, 2, 3, 4, 5, 6, 7, 8)),
     CONSTRAINT chk_payment_amount CHECK (payment_amount >= 0 AND paid_amount >= 0 AND refunded_amount >= 0 AND refunding_amount >= 0 AND refunded_amount + refunding_amount <= paid_amount)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '订单支付关联记录';
 

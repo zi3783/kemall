@@ -35,6 +35,9 @@ public enum PaymentRecordStatus {
 
     /** 已退款 */
     REFUNDED(7),
+
+    /** 支付单创建中（下单 Confirm 同事务写的占位态，由 PAYMENT_CREATED 事件终结） */
+    CREATE_PENDING(8),
     ;
 
     private final int code;
@@ -52,6 +55,13 @@ public enum PaymentRecordStatus {
      */
     public boolean isClosable() {
         return this == UNPAID || this == CHARGING;
+    }
+
+    /**
+     * 占位态（8 支付单创建中）：支付单号尚未回写。
+     */
+    public boolean isPlaceholder() {
+        return this == CREATE_PENDING;
     }
 
     /**

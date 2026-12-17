@@ -1,0 +1,94 @@
+server:
+  port: 8089
+
+spring:
+  application:
+    name: pay-service
+  profiles:
+    default: dev
+
+  # 虚拟线程
+  threads:
+    virtual:
+      enabled: true
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${ke.addr:127.0.0.1}:8848
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${ke.addr}:3306/pay_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: 123456
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 20
+      connection-timeout: 3000
+
+  data:
+    redis:
+      host: ${ke.addr}
+      port: 6379
+      database: 0
+      timeout: 5s
+      lettuce:
+        pool:
+          max-active: 32
+          max-idle: 16
+          min-idle: 4
+
+  # Kafka：消费下单支付创建事件；Outbox 投递支付结果事件（手动 ack，处理成功才提交位点）
+  kafka:
+    bootstrap-servers: ${ke.addr:127.0.0.1}:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+    consumer:
+      group-id: pay-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: manual
+
+# Dubbo RPC：作为 Provider 对外暴露支付能力（交易服务调用创建/关单/退款）
+dubbo:
+  application:
+    name: pay-service
+  registry:
+    address: nacos://${ke.addr:127.0.0.1}:8848
+  protocol:
+    name: dubbo
+    port: 20884             # Provider 显式端口，避免与其他 Provider 冲突（product 20881 / inventory 20882 / trace 20883）
+    threadpool: virtual     # 3.3.6 原生虚拟线程池
+  # 禁用 Dubbo 内置 spring-security filter：本服务不使用其内置认证链
+  provider:
+    filter: -authenticationResolver,-authenticationExceptionTranslator
+  consumer:
+    filter: -authenticationPrepare,-contextHolderParametersSelectedTransfer
+
+# Pay 库各表均无 deleted 列：不启用逻辑删除（因此不配置 logic-delete-field）
+pay:
+  outbox:
+    # Outbox 扫描间隔（毫秒）与单批上限
+    dispatch-interval-millis: 30000
+    batch-size: 100
+    # 事务提交后立即投递 outbox（消除 30 秒轮询延迟）；false 则退回纯定时扫描兜底
+    immediate-dispatch-enabled: true
+  # 桩支付通道（STUB）：开发期驱动支付执行全链路联调
+  provider:
+    stub:
+      # SUCCESS / FAILED / UNKNOWN
+      outcome: SUCCESS
+      # 模拟通道延迟（毫秒）
+      delay-ms: 0
+
+# 接口文档（仅开发期，生产包已剔除依赖）
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn

@@ -11,9 +11,10 @@
 
     <artifactId>pay-service</artifactId>
     <packaging>pom</packaging>
-    <description>支付服务：本期仅提供对外契约（pay-api），服务端后续阶段实现</description>
+    <description>支付服务：对外契约（pay-api）+ 服务端实现（pay-server）</description>
     <modules>
         <module>pay-api</module>
+        <module>pay-server</module>
     </modules>
 
     <properties>

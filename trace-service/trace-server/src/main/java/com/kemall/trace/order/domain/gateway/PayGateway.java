@@ -1,5 +1,6 @@
 package com.kemall.trace.order.domain.gateway;
 
+import com.kemall.pay.api.rpc.dto.PayCloseRpcResult;
 import com.kemall.pay.api.rpc.dto.PaymentRpcInfo;
 import com.kemall.pay.api.rpc.dto.RefundRpcInfo;
 import com.kemall.pay.api.rpc.dto.RefundRpcRequest;
@@ -19,6 +20,15 @@ public interface PayGateway {
      * @param reasonType 1超时关闭 2用户取消 3商家取消 4平台取消
      */
     PaymentRpcInfo closePayment(String idempotencyKey, String paymentNo, Integer reasonType);
+
+    /**
+     * 按订单号关闭支付单（幂等）：用于「支付记录仍处于 8 支付单创建中、尚无支付单号」的场景。
+     *
+     * <p>Pay 侧用同一订单号登记关闭意图：返回 CLOSED 表示支付单已关闭；
+     * 返回 REGISTERED 表示支付单尚未创建但关闭意图已登记，创建路径会把支付单
+     * 直接创建为已关闭（并投递 status=4 的 PAYMENT_CREATED）。两种情况本地都可直接推进关闭。</p>
+     */
+    PayCloseRpcResult closePaymentByOrder(long tenantId, long orderId, String orderNo, Integer reasonType);
 
     /**
      * 按支付单号查询（RPC 结果未知时确认实际状态）。

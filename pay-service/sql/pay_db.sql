@@ -29,7 +29,7 @@ CREATE TABLE `payment` (
     `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_payment_no` (`payment_no`),
-    KEY `idx_tenant_order` (`tenant_id`, `order_id`),
+    UNIQUE KEY `uk_tenant_order` (`tenant_id`, `order_id`),
     KEY `idx_tenant_status_created` (`tenant_id`, `status`, `created_at`),
     KEY `idx_tenant_method_status` (`tenant_id`, `payment_method`, `status`),
     CONSTRAINT `chk_payment_amount` CHECK (
@@ -187,3 +187,15 @@ CREATE TABLE `outbox_message` (
 -- 11. This design does not include provider routing/configuration tables yet. Add them only
 --     when real multi-account routing requirements exist; do not put provider-specific fields
 --     into payment/refund core records.
+-- 12. One Trade order maps to exactly one payment (uk_tenant_order); a new pay attempt reuses
+--     the same payment and inserts a new payment_attempt (attempt_no + 1).
+-- 13. Create/close race is closed by a two-phase idempotency gate, never by timing:
+--     Create path: INSERT idempotency_record(CREATE_PAYMENT, orderNo) -> phase 2 re-checks
+--     idempotency_record(CLOSE_PAYMENT, orderNo); if present the payment is created already
+--     CLOSED (status=4), otherwise created UNPAID (status=0).
+--     Close path: INSERT idempotency_record(CLOSE_PAYMENT, orderNo) -> phase 2 looks up
+--     payment by (tenant_id, order_id) FOR UPDATE; if present close it and return CLOSED,
+--     otherwise return REGISTERED (create path will observe the marker).
+--     Both path markers are unique keys, so concurrent duplicates are settled by the DB.
+-- 14. PAYMENT_CREATED outbox event carries the resulting payment status (0 created unpaid,
+--     4 created already closed) so Trade can terminate its placeholder record deterministically.

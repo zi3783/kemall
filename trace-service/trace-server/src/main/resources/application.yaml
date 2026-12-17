@@ -52,6 +52,9 @@ spring:
       enable-auto-commit: false
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    # 消费者手动 ack（处理成功才提交位点）
+    listener:
+      ack-mode: manual
 
 # Dubbo RPC：Consumer 调用 product / inventory；后续作为 Provider 对外暴露订单能力
 dubbo:
@@ -106,6 +109,9 @@ trace:
   order:
     # 支付超时时间（分钟）：Confirm 阶段写 outbox 超时事件，到期扫描投递 Kafka 自动关单
     payment-timeout-minutes: 30
+  outbox:
+    # 事务提交后立即投递 outbox（消除 30 秒轮询延迟）；false 则退回纯定时扫描兜底
+    immediate-dispatch-enabled: true
 
 # Seata TCC：下单全局事务 TM（订单创建本地分支 + 库存远程分支，fence 模式，tcc_fence_log 见 trade_db.sql）
 seata:

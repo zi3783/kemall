@@ -1,6 +1,7 @@
 package com.kemall.trace.order.infrastructure.rpc;
 
 import com.kemall.pay.api.rpc.PayRpcService;
+import com.kemall.pay.api.rpc.dto.PayCloseRpcResult;
 import com.kemall.pay.api.rpc.dto.PaymentRpcInfo;
 import com.kemall.pay.api.rpc.dto.RefundRpcInfo;
 import com.kemall.pay.api.rpc.dto.RefundRpcRequest;
@@ -15,9 +16,6 @@ import java.util.Map;
 /**
  * 支付服务网关 Dubbo 实现。
  *
- * <p>pay-server 尚未实现：{@code check=false} 允许启动期无 Provider，
- * 运行期调用会抛 RPC 异常并由上层转换为 45053 / 45056（取消流程置
- * cancel_status=4 异常待恢复，Pay 接入后同幂等键重试即可恢复）。</p>
  */
 @Component
 public class PayGatewayImpl implements PayGateway {
@@ -32,6 +30,18 @@ public class PayGatewayImpl implements PayGateway {
         } catch (Exception e) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_CLOSE_FAILED,
                     Map.of("service", "pay-service", "paymentNo", String.valueOf(paymentNo),
+                            "reason", String.valueOf(e.getMessage())));
+        }
+    }
+
+    @Override
+    public PayCloseRpcResult closePaymentByOrder(long tenantId, long orderId, String orderNo,
+                                                 Integer reasonType) {
+        try {
+            return payRpcService.closePaymentByOrder(tenantId, orderId, orderNo, reasonType);
+        } catch (Exception e) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_CLOSE_FAILED,
+                    Map.of("service", "pay-service", "orderNo", String.valueOf(orderNo),
                             "reason", String.valueOf(e.getMessage())));
         }
     }

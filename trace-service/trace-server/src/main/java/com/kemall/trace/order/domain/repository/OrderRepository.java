@@ -1,5 +1,6 @@
 package com.kemall.trace.order.domain.repository;
 
+import com.kemall.trace.order.domain.model.OrderPaymentRecord;
 import com.kemall.trace.order.domain.model.TradeOrder;
 
 import java.util.List;
@@ -22,6 +23,11 @@ public interface OrderRepository {
      * 更新主记录（乐观锁 version；影响行数为 0 抛并发冲突）。
      */
     void update(TradeOrder order);
+
+    /**
+     * 新增支付关联记录（下单 Confirm 写占位记录用；聚合 update 只更新已存在记录的累计列）。
+     */
+    void savePaymentRecord(OrderPaymentRecord record);
 
     Optional<TradeOrder> findByOrderNo(long tenantId, String orderNo);
 

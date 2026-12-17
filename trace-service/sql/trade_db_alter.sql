@@ -92,3 +92,10 @@ ALTER TABLE outbox_message
     OR
     (aggregate_type IN ('ORDER', 'REFUND') AND shop_id > 0)
     );
+
+-- 支付记录扩展：8 支付单创建中（下单 Confirm 同事务写占位记录，消除创建/关单竞态）
+ALTER TABLE order_payment_record
+    DROP CHECK chk_payment_status,
+    ADD CONSTRAINT chk_payment_status
+    CHECK (payment_status IN (0, 1, 2, 3, 4, 5, 6, 7, 8)),
+    MODIFY COLUMN payment_status TINYINT NOT NULL DEFAULT 0 COMMENT '0待支付1支付中2成功3关闭4失败5退款中6部分退款7已退款8支付单创建中';

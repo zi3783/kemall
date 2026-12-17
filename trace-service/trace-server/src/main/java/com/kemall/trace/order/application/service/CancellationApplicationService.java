@@ -1,5 +1,6 @@
 package com.kemall.trace.order.application.service;
 
+import com.kemall.pay.api.rpc.dto.PayCloseRpcResult;
 import com.kemall.pay.api.rpc.dto.PaymentRpcInfo;
 import com.kemall.trace.operation.domain.exception.OperationBusinessException;
 import com.kemall.trace.operation.domain.exception.OperationErrorCode;
@@ -226,10 +227,13 @@ public class CancellationApplicationService {
     // ------------------------------------------------------------------
 
     /**
-     * 关闭支付单（若已创建）：仅当残留 UNPAID/CHARGING 支付记录时调用；
-     * 关闭后若发现实际已支付则拒绝本次取消（须走退款路径）。
-     *
-     * <p>Pay 未接入时支付单记录不存在，直接跳过（无需关单）。</p>
+     * 关闭支付单（若已创建或处于创建中），按支付记录的占位/已创建状态分派：
+     * <ul>
+     *   <li>8 支付单创建中：无支付单号，按订单号关闭。Pay 侧用同一订单号登记关闭意图并返回
+     *       CLOSED（已存在并关闭）或 REGISTERED（尚未创建，创建路径会把支付单直接创建为已关闭），
+     *       两种结果本地都终结为 3 关闭，不依赖「事件是否已抵达 Pay」的时间判断；</li>
+     *   <li>0 待支付 / 1 支付中：按支付单号关闭，若实际已支付则拒绝本次取消（须走退款）。</li>
+     * </ul>
      */
     private void closePaymentIfAny(long tenantId, String orderNo, Integer reasonType) {
         TradeOrder order = orderRepository.findByOrderNo(tenantId, orderNo)
@@ -237,17 +241,31 @@ public class CancellationApplicationService {
                         Map.of("orderNo", orderNo)));
         List<OrderPaymentRecord> records = order.getPaymentRecords() == null
                 ? List.of() : order.getPaymentRecords();
-        OrderPaymentRecord closable = records.stream()
-                .filter(record -> record.getPaymentNo() != null)
-                .filter(record -> record.getPaymentStatus() == PaymentRecordStatus.UNPAID
-                        || record.getPaymentStatus() == PaymentRecordStatus.CHARGING)
+        OrderPaymentRecord latest = records.stream()
                 .max(Comparator.comparingInt(r -> r.getPaymentAttemptNo() == null ? 0 : r.getPaymentAttemptNo()))
                 .orElse(null);
-        if (closable == null) {
+        if (latest == null) {
+            return;
+        }
+
+        // 分支①：支付单创建中（8 占位）→ 按订单号关闭 + 终结占位
+        if (latest.getPaymentStatus() == PaymentRecordStatus.CREATE_PENDING) {
+            PayCloseRpcResult result = payGateway.closePaymentByOrder(tenantId, order.getId(), orderNo,
+                    reasonType);
+            latest.completePlaceholder(result == null ? null : result.getPaymentNo(),
+                    PaymentRecordStatus.CLOSED);
+            orderRepository.update(order);
+            log.info("[TRACE][CANCEL] 支付单创建中占位已终结 orderNo={} outcome={}",
+                    orderNo, result == null ? null : result.getOutcome());
+            return;
+        }
+
+        // 分支②：支付单已创建但未支付 → 按支付单号关闭
+        if (latest.getPaymentNo() == null || !latest.getPaymentStatus().isClosable()) {
             return;
         }
         PaymentRpcInfo info = payGateway.closePayment("CANCEL:" + orderNo,
-                closable.getPaymentNo(), reasonType);
+                latest.getPaymentNo(), reasonType);
         if (info != null && Integer.valueOf(2).equals(info.getPaymentStatus())) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_CLOSE_FAILED,
                     Map.of("orderNo", orderNo, "rule", "payment already paid, must refund"));

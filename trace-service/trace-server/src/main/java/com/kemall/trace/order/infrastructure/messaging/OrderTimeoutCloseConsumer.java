@@ -3,7 +3,7 @@ package com.kemall.trace.order.infrastructure.messaging;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kemall.trace.order.application.service.OrderTimeoutCloseAppService;
-import com.kemall.trace.outbox.application.job.OutboxDispatchJob;
+import com.kemall.trace.outbox.application.service.OutboxDispatchService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -28,7 +28,7 @@ public class OrderTimeoutCloseConsumer {
 
     private final ObjectMapper objectMapper;
 
-    @KafkaListener(topics = OutboxDispatchJob.TOPIC_ORDER_PAYMENT_TIMEOUT)
+    @KafkaListener(topics = OutboxDispatchService.TOPIC_ORDER_PAYMENT_TIMEOUT)
     public void onMessage(ConsumerRecord<String, String> record, Acknowledgment acknowledgment)
             throws Exception {
         JsonNode payload = objectMapper.readTree(record.value());

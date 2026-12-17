@@ -70,6 +70,11 @@ public class OrderRepositoryImpl implements OrderRepository {
     }
 
     @Override
+    public void savePaymentRecord(OrderPaymentRecord record) {
+        paymentRecordMapper.insert(toPO(record));
+    }
+
+    @Override
     public void update(TradeOrder order) {
         int rows = orderMapper.updateById(toPO(order));
         if (rows == 0) {
@@ -331,8 +336,24 @@ public class OrderRepositoryImpl implements OrderRepository {
                 po.getDiscountName(), po.getDiscountAmount(), po.getAllocationJson());
     }
 
-    private OrderPaymentRecord toDomain(OrderPaymentRecordPO po) {
-        return OrderPaymentRecord.restore(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
+    private OrderPaymentRecordPO toPO(OrderPaymentRecord record) {
+        OrderPaymentRecordPO po = new OrderPaymentRecordPO();
+        po.setId(record.getId());
+        po.setTenantId(record.getTenantId());
+        po.setShopId(record.getShopId());
+        po.setOrderId(record.getOrderId());
+        po.setPaymentNo(record.getPaymentNo());
+        po.setPaymentAttemptNo(record.getPaymentAttemptNo());
+        po.setPaymentAmount(record.getPaymentAmount());
+        po.setPaidAmount(record.getPaidAmount());
+        po.setRefundedAmount(record.getRefundedAmount());
+        po.setRefundingAmount(record.getRefundingAmount());
+        po.setPaymentStatus(record.getPaymentStatus() == null ? null : record.getPaymentStatus().code());
+        po.setPaidAt(record.getPaidAt());
+        return po;
+    }
+
+    private OrderPaymentRecord toDomain(OrderPaymentRecordPO po) {        return OrderPaymentRecord.restore(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
                 po.getPaymentNo(), po.getPaymentAttemptNo(), po.getPaymentAmount(), po.getPaidAmount(),
                 po.getRefundedAmount(), po.getRefundingAmount(), po.getPaymentStatus(), po.getPaidAt());
     }

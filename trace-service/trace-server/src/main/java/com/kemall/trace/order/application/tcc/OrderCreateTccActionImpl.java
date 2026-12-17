@@ -10,6 +10,7 @@ import com.kemall.trace.operation.domain.repository.OrderOperationRepository;
 import com.kemall.trace.order.application.dto.OrderDraft;
 import com.kemall.trace.order.domain.exception.OrderBusinessException;
 import com.kemall.trace.order.domain.exception.OrderErrorCode;
+import com.kemall.trace.order.domain.model.OrderPaymentRecord;
 import com.kemall.trace.order.domain.model.OrderStatus;
 import com.kemall.trace.order.domain.model.OrderStatusLog;
 import com.kemall.trace.order.domain.model.TradeOrder;
@@ -19,6 +20,7 @@ import com.kemall.trace.ordergroup.domain.model.OrderGroupChildSnapshot;
 import com.kemall.trace.ordergroup.domain.model.TradeOrderGroup;
 import com.kemall.trace.ordergroup.domain.repository.OrderGroupRepository;
 import com.kemall.trace.ordergroup.domain.service.OrderGroupStatusAggregator;
+import com.kemall.trace.outbox.application.service.OutboxImmediateTrigger;
 import com.kemall.trace.outbox.domain.model.OutboxMessage;
 import com.kemall.trace.outbox.domain.repository.OutboxRepository;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +47,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class OrderCreateTccActionImpl implements OrderCreateTccAction {
 
+    /** 首笔支付尝试序号（占位记录与 ORDER_PAYMENT_CREATE 事件保持一致） */
+    private static final int FIRST_PAYMENT_ATTEMPT_NO = 1;
+
     private final OrderRepository orderRepository;
 
     private final OrderGroupRepository orderGroupRepository;
@@ -54,6 +59,8 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
     private final OrderStatusLogRepository statusLogRepository;
 
     private final OutboxRepository outboxRepository;
+
+    private final OutboxImmediateTrigger outboxImmediateTrigger;
 
     private final ObjectMapper objectMapper;
 
@@ -128,9 +135,13 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
                     order.getId(), OrderStatus.AWAITING_STOCK.code(), OrderStatus.AWAITING_PAYMENT.code(),
                     operation.getId(), 4, null, "库存预占完成，订单待支付"));
 
+            appendPaymentPlaceholder(order);
             appendPaymentOutbox(order);
         }
         aggregateGroupIfPresent(context, tenantId, idempotencyKey, true, orderNos);
+        // 事务提交后立即投递本事务写入的 outbox（创建支付单），消除 30 秒轮询延迟；
+        // 立即投递失败由 30 秒定时扫描兜底，不影响本事务结果
+        outboxImmediateTrigger.trigger();
         return true;
     }
 
@@ -179,6 +190,21 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
      * <p>eventId 与订单号绑定（uk_outbox_event_id 兜底；Confirm 对已处理订单幂等跳过，
      * 不会重复写入）。</p>
      */
+    /**
+     * 写支付占位记录（8 支付单创建中），与订单 10→20、Outbox 同一本地事务。
+     *
+     * <p>占位保证取消/超时流程永远能读到一条支付记录：无需等待 Pay 侧支付单创建完成，
+     * 也就不存在「事件是否已经抵达 Pay」的时间窗口判断；占位由
+     * {@code PAYMENT_CREATED} 事件（status=0 正常创建 / 4 创建即关闭）终结。</p>
+     */
+    private void appendPaymentPlaceholder(TradeOrder order) {
+        OrderPaymentRecord record = OrderPaymentRecord.createPlaceholder(IdWorker.getId(),
+                order.getTenantId(), order.getShopId(), order.getId(), FIRST_PAYMENT_ATTEMPT_NO,
+                order.getAmount() == null ? 0L : order.getAmount().payableAmount());
+        order.attachPaymentRecord(record);
+        orderRepository.savePaymentRecord(record);
+    }
+
     private void appendPaymentOutbox(TradeOrder order) {
         long paymentDeadlineMillis = order.getPaymentDeadline()
                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
@@ -191,7 +217,7 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
         createPayload.put("paymentAmount", order.getAmount().payableAmount());
         createPayload.put("currency", order.getCurrency());
         createPayload.put("paymentDeadlineMillis", paymentDeadlineMillis);
-        createPayload.put("paymentAttemptNo", 1);
+        createPayload.put("paymentAttemptNo", FIRST_PAYMENT_ATTEMPT_NO);
         outboxRepository.save(OutboxMessage.paymentCreate(
                 OutboxMessage.paymentCreateEventId(order.getOrderNo()),
                 order.getTenantId(), order.getShopId(), order.getId(), toJson(createPayload)));
