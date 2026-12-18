@@ -1,7 +1,9 @@
 package com.kemall.trace.order.infrastructure.rpc;
 
 import com.kemall.pay.api.rpc.PayRpcService;
+import com.kemall.pay.api.rpc.dto.ExecutePaymentRpcRequest;
 import com.kemall.pay.api.rpc.dto.PayCloseRpcResult;
+import com.kemall.pay.api.rpc.dto.PaymentAttemptRpcInfo;
 import com.kemall.pay.api.rpc.dto.PaymentRpcInfo;
 import com.kemall.pay.api.rpc.dto.RefundRpcInfo;
 import com.kemall.pay.api.rpc.dto.RefundRpcRequest;
@@ -64,6 +66,28 @@ public class PayGatewayImpl implements PayGateway {
         } catch (Exception e) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_RPC_FAILED,
                     Map.of("service", "pay-service", "orderNo", String.valueOf(request.getOrderNo()),
+                            "reason", String.valueOf(e.getMessage())));
+        }
+    }
+
+    @Override
+    public PaymentAttemptRpcInfo executePayment(String idempotencyKey, ExecutePaymentRpcRequest request) {
+        try {
+            return payRpcService.executePayment(idempotencyKey, request);
+        } catch (Exception e) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_EXECUTE_FAILED,
+                    Map.of("service", "pay-service", "paymentNo", String.valueOf(request.getPaymentNo()),
+                            "reason", String.valueOf(e.getMessage())));
+        }
+    }
+
+    @Override
+    public PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType) {
+        try {
+            return payRpcService.repayPayment(idempotencyKey, paymentNo, providerType);
+        } catch (Exception e) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_EXECUTE_FAILED,
+                    Map.of("service", "pay-service", "paymentNo", String.valueOf(paymentNo),
                             "reason", String.valueOf(e.getMessage())));
         }
     }

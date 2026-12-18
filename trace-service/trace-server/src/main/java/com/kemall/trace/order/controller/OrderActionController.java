@@ -2,6 +2,7 @@ package com.kemall.trace.order.controller;
 
 import com.kemall.common.contract.result.Result;
 import com.kemall.common.security.context.UserContext;
+import com.kemall.pay.api.rpc.dto.PaymentAttemptRpcInfo;
 import com.kemall.trace.order.application.dto.CancelCommand;
 import com.kemall.trace.order.application.dto.CancelResult;
 import com.kemall.trace.order.application.dto.CancelScope;
@@ -10,8 +11,10 @@ import com.kemall.trace.order.application.dto.RefundLine;
 import com.kemall.trace.order.application.dto.RefundResult;
 import com.kemall.trace.order.application.service.CancellationApplicationService;
 import com.kemall.trace.order.application.service.FulfillmentAppService;
+import com.kemall.trace.order.application.service.PayInitiateAppService;
 import com.kemall.trace.order.application.service.RefundAppService;
 import com.kemall.trace.order.controller.dto.CancelRequest;
+import com.kemall.trace.order.controller.dto.PayRequest;
 import com.kemall.trace.order.controller.dto.RefundRequest;
 import com.kemall.trace.order.domain.model.CancelTriggerSource;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,6 +40,17 @@ public class OrderActionController {
     private final RefundAppService refundAppService;
 
     private final FulfillmentAppService fulfillmentAppService;
+
+    private final PayInitiateAppService payInitiateAppService;
+
+    @Operation(summary = "发起支付（C 端点击立即支付）")
+    @PostMapping("/orders/{orderNo}/pay")
+    public Result<PaymentAttemptRpcInfo> pay(@PathVariable String orderNo,
+                                             @RequestBody(required = false) PayRequest request) {
+        var user = UserContext.required();
+        return Result.success(payInitiateAppService.initiate(user.getTenantId(), user.getUserId(),
+                orderNo, request == null ? null : request.getPaymentMethod()));
+    }
 
     @Operation(summary = "取消子订单（未支付关闭 / 已支付退款）")
     @PostMapping("/orders/{orderNo}/cancel")
