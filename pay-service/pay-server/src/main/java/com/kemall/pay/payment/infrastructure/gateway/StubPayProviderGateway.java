@@ -3,6 +3,8 @@ package com.kemall.pay.payment.infrastructure.gateway;
 import com.kemall.pay.payment.domain.gateway.PayProviderGateway;
 import com.kemall.pay.payment.domain.gateway.ProviderExecuteRequest;
 import com.kemall.pay.payment.domain.gateway.ProviderExecuteResult;
+import com.kemall.pay.payment.domain.gateway.ProviderRefundRequest;
+import com.kemall.pay.payment.domain.gateway.ProviderRefundResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -68,6 +70,36 @@ public class StubPayProviderGateway implements PayProviderGateway {
                     "桩通道配置返回失败", rawJson);
             case "UNKNOWN" -> ProviderExecuteResult.unknown(rawJson);
             default -> ProviderExecuteResult.success("STUB-TXN-" + request.getRequestNo(), rawJson);
+        };
+    }
+
+    @Override
+    public ProviderRefundResult refund(ProviderRefundRequest request) {
+        if (delayMs > 0) {
+            try {
+                Thread.sleep(delayMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.warn("[PAY][PROVIDER] 桩通道退款延迟被打断 requestNo={}", request.getRequestNo());
+            }
+        }
+        String rawJson = "{" +
+                "\"providerType\":\"STUB\"," +
+                "\"operation\":\"REFUND\"," +
+                "\"requestNo\":\"" + request.getRequestNo() + "\"," +
+                "\"refundNo\":\"" + request.getRefundNo() + "\"," +
+                "\"paymentNo\":\"" + request.getPaymentNo() + "\"," +
+                "\"attemptNo\":" + request.getAttemptNo() + "," +
+                "\"amount\":" + request.getAmount() + "," +
+                "\"executedAt\":\"" + Instant.now() + "\"" +
+                "}";
+        log.info("[PAY][PROVIDER] 桩通道退款执行 requestNo={} refundNo={} outcome={}",
+                request.getRequestNo(), request.getRefundNo(), outcome);
+        return switch (outcome.toUpperCase()) {
+            case "FAILED" -> ProviderRefundResult.failed("STUB_REFUND_FAILED",
+                    "桩通道配置返回退款失败", rawJson);
+            case "UNKNOWN" -> ProviderRefundResult.unknown(rawJson);
+            default -> ProviderRefundResult.success("STUB-RF-" + request.getRequestNo(), rawJson);
         };
     }
 }

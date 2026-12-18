@@ -28,6 +28,9 @@ public class OutboxMessage {
     /** 事件类型：支付执行明确失败（attempt FAILED） */
     public static final String EVENT_PAYMENT_FAILED = "PAYMENT_FAILED";
 
+    /** 事件类型：退款结果（成功/明确失败；交易侧仅记日志，落库仍靠同步 RPC 返回） */
+    public static final String EVENT_REFUND_RESULT = "REFUND_RESULT";
+
     /** 事件 ID 前缀：支付单已创建 */
     public static final String EVENT_ID_PREFIX_PAYMENT_CREATED = "PAYMENT-CREATED:";
 
@@ -37,7 +40,12 @@ public class OutboxMessage {
     /** 事件 ID 前缀：支付执行失败 */
     public static final String EVENT_ID_PREFIX_PAYMENT_FAILED = "PAYMENT-FAILED:";
 
+    /** 事件 ID 前缀：退款结果 */
+    public static final String EVENT_ID_PREFIX_REFUND_RESULT = "REFUND-RESULT:";
+
     public static final String AGGREGATE_PAYMENT = "PAYMENT";
+
+    public static final String AGGREGATE_REFUND = "REFUND";
 
     private Long id;
 
@@ -142,5 +150,28 @@ public class OutboxMessage {
 
     public static String paymentFailedEventId(String paymentNo, int attemptNo) {
         return EVENT_ID_PREFIX_PAYMENT_FAILED + paymentNo + ":" + attemptNo;
+    }
+
+    /**
+     * 退款结果事件（下一轮扫描或立即投递）。
+     */
+    public static OutboxMessage refundResult(String eventId, Long tenantId, Long refundId,
+                                             String refundNo, String payload) {
+        return OutboxMessage.builder()
+                .eventId(eventId)
+                .tenantId(tenantId)
+                .aggregateType(AGGREGATE_REFUND)
+                .aggregateId(refundId)
+                .aggregateNo(refundNo)
+                .eventType(EVENT_REFUND_RESULT)
+                .payload(payload)
+                .status(OutboxStatus.PENDING)
+                .retryCount(0)
+                .nextRetryAt(LocalDateTime.now())
+                .build();
+    }
+
+    public static String refundResultEventId(String refundNo) {
+        return EVENT_ID_PREFIX_REFUND_RESULT + refundNo;
     }
 }

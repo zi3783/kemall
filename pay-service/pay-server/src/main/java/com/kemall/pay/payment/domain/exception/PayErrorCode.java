@@ -36,6 +36,12 @@ public enum PayErrorCode implements ErrorCode {
     PAY_NO_PENDING_ATTEMPT(46024, "当前无待执行或处理中的支付尝试", 409),
 
     PAY_PROVIDER_STUB_ERROR(46025, "桩支付通道执行出错", 502),
+
+    PAY_REFUND_CONFLICT(46026, "支付单当前状态不允许退款", 409),
+
+    PAY_REFUND_AMOUNT_EXCEEDED(46027, "退款金额超出可退范围", 409),
+
+    PAY_REFUND_STATUS_INVALID(46028, "退款单状态不允许该操作", 409),
     ;
 
     private final Integer code;

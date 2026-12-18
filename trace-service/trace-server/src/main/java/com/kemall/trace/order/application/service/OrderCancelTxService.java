@@ -8,6 +8,7 @@ import com.kemall.trace.operation.domain.model.OperationTriggerType;
 import com.kemall.trace.operation.domain.model.OrderOperation;
 import com.kemall.trace.operation.domain.model.OrderOperationType;
 import com.kemall.trace.operation.domain.repository.OrderOperationRepository;
+import com.kemall.trace.operation.domain.service.OperationIdempotencyDomainService;
 import com.kemall.trace.order.application.dto.CancelCommand;
 import com.kemall.trace.order.application.dto.RefundResult;
 import com.kemall.trace.order.domain.exception.OrderBusinessException;
@@ -19,10 +20,14 @@ import com.kemall.trace.order.domain.model.OrderStatusLog;
 import com.kemall.trace.order.domain.model.OrderPaymentRecord;
 import com.kemall.trace.order.domain.model.PayStatus;
 import com.kemall.trace.order.domain.model.PaymentRecordStatus;
+import com.kemall.trace.order.domain.model.RefundOrder;
+import com.kemall.trace.order.domain.model.RefundOrderItem;
+import com.kemall.trace.order.domain.model.RefundType;
 import com.kemall.trace.order.domain.model.TradeOrder;
 import com.kemall.trace.order.domain.model.TradeOrderItem;
 import com.kemall.trace.order.domain.repository.OrderRepository;
 import com.kemall.trace.order.domain.repository.OrderStatusLogRepository;
+import com.kemall.trace.order.domain.repository.RefundOrderRepository;
 import com.kemall.trace.order.domain.service.CancelEligibilityPolicy;
 import com.kemall.trace.order.domain.service.RefundAmountCalculator;
 import com.kemall.trace.ordergroup.domain.exception.OrderGroupBusinessException;
@@ -61,6 +66,8 @@ public class OrderCancelTxService {
 
     private final OrderStatusLogRepository statusLogRepository;
 
+    private final RefundOrderRepository refundOrderRepository;
+
     /**
      * 子订单取消准备结果。
      */
@@ -82,9 +89,10 @@ public class OrderCancelTxService {
     }
 
     /**
-     * 退款准备结果。
+     * 退款准备结果（含退款单业务身份，供 Pay RPC 回填）。
      */
-    public record RefundPrep(Long orderId, long shopId, long operationId) {
+    public record RefundPrep(Long orderId, long shopId, long operationId,
+                             Long refundOrderId, String refundNo) {
     }
 
     // ------------------------------------------------------------------
@@ -292,12 +300,16 @@ public class OrderCancelTxService {
     // ------------------------------------------------------------------
 
     /**
-     * 退款准备（本地事务）：校验可退状态 + 创建退款操作记录（处理中）。
+     * 退款准备（本地事务）：校验可退状态 + 创建退款单（2 退款处理中）+ 退款操作记录（处理中）。
+     *
+     * <p>退款单与操作记录同一事务落库；{@code uk_refund_idempotency} 兜底同键重复建单。</p>
      */
     @Transactional(rollbackFor = Exception.class)
     public RefundPrep prepareRefund(long tenantId, String orderNo, String idempotencyKey,
                                     String requestHash, CancelTriggerSource source, Long operatorId,
-                                    OrderOperation existing) {
+                                    OrderOperation existing,
+                                    List<RefundAmountCalculator.LineResult> lines, boolean fullyRefunded,
+                                    Integer reasonType, String reason) {
         TradeOrder order = orderRepository.findByOrderNoForUpdate(tenantId, orderNo)
                 .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
                         Map.of("orderNo", orderNo)));
@@ -321,11 +333,36 @@ public class OrderCancelTxService {
                     source.code(), operatorId);
             operationRepository.save(operation);
         }
-        return new RefundPrep(order.getId(), order.getShopId(), operation.getId());
+        RefundOrder refundOrder = ensureRefundOrder(tenantId, order, idempotencyKey, requestHash,
+                fullyRefunded ? RefundType.FULL : RefundType.PARTIAL, reasonType, reason, lines);
+        return new RefundPrep(order.getId(), order.getShopId(), operation.getId(),
+                refundOrder.getId(), refundOrder.getRefundNo());
     }
 
     /**
-     * 退款结果落库（本地事务）：明细退款 + 支付记录退款 + 订单金额累计；
+     * 取消流程内的全额退款建单（本地事务）：幂等键 = {@code CANCEL-REFUND:{cancelKey}}。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RefundPrep prepareCancellationRefund(long tenantId, String orderNo, String cancelKey,
+                                                Integer reasonType, String reason,
+                                                List<RefundAmountCalculator.LineResult> lines) {
+        TradeOrder order = orderRepository.findByOrderNoForUpdate(tenantId, orderNo)
+                .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
+                        Map.of("orderNo", orderNo)));
+        String refundKey = "CANCEL-REFUND:" + cancelKey;
+        if (refundKey.length() > 128) {
+            // 幂等键列上限 128：超长时以摘要收敛，保持同一取消请求稳定映射
+            refundKey = "CANCEL-REFUND:" + OperationIdempotencyDomainService.hashRequest(cancelKey);
+        }
+        String requestHash = OperationIdempotencyDomainService.hashRequest(orderNo + "|" + cancelKey);
+        RefundOrder refundOrder = ensureRefundOrder(tenantId, order, refundKey, requestHash,
+                RefundType.CANCEL, reasonType, reason, lines);
+        return new RefundPrep(order.getId(), order.getShopId(), 0L,
+                refundOrder.getId(), refundOrder.getRefundNo());
+    }
+
+    /**
+     * 退款结果落库（本地事务）：明细退款 + 支付记录退款 + 订单金额累计 + 退款单成功回写；
      * 退满时完成取消终态（→60）。同一退款单号重复落库幂等跳过。
      */
     @Transactional(rollbackFor = Exception.class)
@@ -334,7 +371,7 @@ public class OrderCancelTxService {
                                           String refundNo, long refundAmount, boolean completeCancel,
                                           OrderOperationType operationType, String operationKey,
                                           CancelTriggerSource source, Long operatorId,
-                                          Integer reasonType, String reason) {
+                                          Integer reasonType, String reason, Long refundOrderId) {
         TradeOrder order = orderRepository.findByOrderNoForUpdate(tenantId, orderNo)
                 .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
                         Map.of("orderNo", orderNo)));
@@ -381,6 +418,7 @@ public class OrderCancelTxService {
 
         markOperationSuccess(tenantId, operationType, operationKey, refundNo,
                 String.valueOf(refundAmount));
+        markRefundOrderSuccess(refundOrderId, refundNo);
         aggregateGroupIfPresent(tenantId, order.getOrderGroupId());
 
         TradeOrder latest = orderRepository.findByOrderNo(tenantId, orderNo).orElse(order);
@@ -392,6 +430,23 @@ public class OrderCancelTxService {
                 .fullyRefunded(latest.isFullyRefunded())
                 .status(latest.getStatus().code())
                 .build();
+    }
+
+    /**
+     * 退款失败回写：退款单 → 4 退款失败（幂等，已成功/已终态跳过）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void markRefundFailed(Long refundOrderId, String reason) {
+        if (refundOrderId == null) {
+            return;
+        }
+        refundOrderRepository.findByIdForUpdate(refundOrderId).ifPresent(refundOrder -> {
+            if (refundOrder.isSuccess() || refundOrder.isTerminalFailed()) {
+                return;
+            }
+            refundOrder.markFailed(truncate(reason), LocalDateTime.now());
+            refundOrderRepository.update(refundOrder);
+        });
     }
 
     /**
@@ -436,6 +491,63 @@ public class OrderCancelTxService {
                 .max(Comparator.comparingInt(r -> r.getPaymentAttemptNo() == null ? 0 : r.getPaymentAttemptNo()))
                 .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_RECORD_INVALID,
                         Map.of("orderNo", String.valueOf(order.getOrderNo()))));
+    }
+
+    /**
+     * 确保退款单存在（同幂等键幂等）：已存在则复用，终态失败拒绝（须以新请求重试）。
+     */
+    private RefundOrder ensureRefundOrder(long tenantId, TradeOrder order, String idempotencyKey,
+                                          String requestHash, RefundType refundType,
+                                          Integer reasonType, String reason,
+                                          List<RefundAmountCalculator.LineResult> lines) {
+        RefundOrder existing = refundOrderRepository.findByIdempotencyKey(tenantId, idempotencyKey)
+                .orElse(null);
+        if (existing != null) {
+            if (existing.isTerminalFailed()) {
+                throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_STATUS_INVALID,
+                        Map.of("refundNo", existing.getRefundNo(), "status", existing.getStatus().code()));
+            }
+            return existing;
+        }
+        OrderPaymentRecord paymentRecord = latestRefundablePaymentRecord(order);
+        long amount = lines.stream().mapToLong(RefundAmountCalculator.LineResult::amount).sum();
+        RefundOrder refundOrder = RefundOrder.start(IdWorker.getId(), tenantId, order.getShopId(),
+                order.getId(), paymentRecord.getId(), "RF" + IdWorker.getId(), order.getUserId(),
+                refundType, amount, order.getCurrency(), reasonType, reason, requestHash,
+                idempotencyKey, LocalDateTime.now());
+        for (RefundAmountCalculator.LineResult line : lines) {
+            TradeOrderItem item = findOrderItem(order, line.skuId());
+            long unitPrice = item.getUnitPrice() == null ? 0L : item.getUnitPrice();
+            refundOrder.addItem(RefundOrderItem.create(IdWorker.getId(), tenantId, order.getShopId(),
+                    order.getId(), item.getId(), item.getSkuId(), item.getProductName(),
+                    item.getSkuName(), line.quantity(), unitPrice, line.amount()));
+        }
+        refundOrderRepository.save(refundOrder);
+        return refundOrder;
+    }
+
+    private TradeOrderItem findOrderItem(TradeOrder order, Long skuId) {
+        return (order.getItems() == null ? List.<TradeOrderItem>of() : order.getItems()).stream()
+                .filter(i -> i.getSkuId().equals(skuId))
+                .findFirst()
+                .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_ITEM_INVALID,
+                        Map.of("skuId", String.valueOf(skuId))));
+    }
+
+    /**
+     * 退款单成功回写（幂等）：2 处理中 → 3 退款成功 + pay_refund_no。
+     */
+    private void markRefundOrderSuccess(Long refundOrderId, String payRefundNo) {
+        if (refundOrderId == null) {
+            return;
+        }
+        refundOrderRepository.findByIdForUpdate(refundOrderId).ifPresent(refundOrder -> {
+            if (refundOrder.isSuccess()) {
+                return;
+            }
+            refundOrder.markSuccess(payRefundNo, LocalDateTime.now());
+            refundOrderRepository.update(refundOrder);
+        });
     }
 
     private OrderOperation upsertShopOperation(OrderOperation existing, long tenantId, TradeOrder order,

@@ -10,6 +10,7 @@ import com.kemall.pay.api.rpc.dto.RefundRpcInfo;
 import com.kemall.pay.api.rpc.dto.RefundRpcRequest;
 import com.kemall.pay.payment.application.service.PaymentAppService;
 import com.kemall.pay.payment.application.service.PaymentExecuteAppService;
+import com.kemall.pay.payment.application.service.PayRefundAppService;
 import com.kemall.pay.payment.domain.exception.PayBusinessException;
 import com.kemall.pay.payment.domain.exception.PayErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -21,10 +22,8 @@ import java.util.Map;
 /**
  * 支付服务 RPC Provider。
  *
- * <p>创建/关单/查询已实现；退款为契约占位（退款子域与退款执行在后续阶段补），
- * 本阶段调用会返回 {@code 46020 退款能力尚未开放}，交易服务据此保留「待恢复」状态。</p>
- *
- * <p>执行/重新支付入口在本阶段由桩支付通道驱动（STUB），按配置返回 SUCCESS/FAILED/UNKNOWN。</p>
+ * <p>创建/关单/查询/执行/重新支付/退款均已实现；执行与退款在本阶段由桩支付通道驱动（STUB），
+ * 按 {@code pay.provider.stub.outcome} 返回 SUCCESS/FAILED/UNKNOWN。</p>
  */
 @Slf4j
 @DubboService
@@ -33,6 +32,7 @@ public class PayRpcServiceImpl implements PayRpcService {
 
     private final PaymentAppService paymentAppService;
     private final PaymentExecuteAppService paymentExecuteAppService;
+    private final PayRefundAppService payRefundAppService;
 
     @Override
     public PaymentRpcInfo createPayment(String idempotencyKey, CreatePaymentRpcRequest request) {
@@ -61,9 +61,7 @@ public class PayRpcServiceImpl implements PayRpcService {
 
     @Override
     public RefundRpcInfo refund(String idempotencyKey, RefundRpcRequest request) {
-        log.warn("[PAY][RPC] 退款能力尚未开放 idempotencyKey={}", idempotencyKey);
-        throw new PayBusinessException(PayErrorCode.PAY_REFUND_NOT_SUPPORTED,
-                Map.of("idempotencyKey", String.valueOf(idempotencyKey)));
+        return payRefundAppService.refund(idempotencyKey, request);
     }
 
     @Override

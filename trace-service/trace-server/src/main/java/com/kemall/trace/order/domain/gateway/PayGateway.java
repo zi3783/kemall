@@ -1,6 +1,8 @@
 package com.kemall.trace.order.domain.gateway;
 
+import com.kemall.pay.api.rpc.dto.ExecutePaymentRpcRequest;
 import com.kemall.pay.api.rpc.dto.PayCloseRpcResult;
+import com.kemall.pay.api.rpc.dto.PaymentAttemptRpcInfo;
 import com.kemall.pay.api.rpc.dto.PaymentRpcInfo;
 import com.kemall.pay.api.rpc.dto.RefundRpcInfo;
 import com.kemall.pay.api.rpc.dto.RefundRpcRequest;
@@ -39,4 +41,14 @@ public interface PayGateway {
      * 发起退款（幂等）。
      */
     RefundRpcInfo refund(String idempotencyKey, RefundRpcRequest request);
+
+    /**
+     * 发起支付执行（幂等）：C 端用户点击「立即支付」时驱动已有 attempt。
+     */
+    PaymentAttemptRpcInfo executePayment(String idempotencyKey, ExecutePaymentRpcRequest request);
+
+    /**
+     * 重新支付（幂等）：上一笔 attempt 明确失败后新建 attempt(max+1) 并执行。
+     */
+    PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType);
 }

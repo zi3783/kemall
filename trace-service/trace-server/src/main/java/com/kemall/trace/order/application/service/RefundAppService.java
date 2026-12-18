@@ -13,12 +13,13 @@ import com.kemall.trace.operation.domain.service.OperationIdempotencyDomainServi
 import com.kemall.trace.order.application.dto.CancelCommand;
 import com.kemall.trace.order.application.dto.RefundCommand;
 import com.kemall.trace.order.application.dto.RefundResult;
+import com.kemall.trace.order.application.service.OrderCancelTxService.RefundPrep;
 import com.kemall.trace.order.domain.exception.OrderBusinessException;
 import com.kemall.trace.order.domain.exception.OrderErrorCode;
 import com.kemall.trace.order.domain.gateway.InventoryCompensateGateway;
 import com.kemall.trace.order.domain.gateway.PayGateway;
-import com.kemall.trace.order.domain.model.OrderPaymentRecord;
 import com.kemall.trace.order.domain.model.CancelTriggerSource;
+import com.kemall.trace.order.domain.model.OrderPaymentRecord;
 import com.kemall.trace.order.domain.model.TradeOrder;
 import com.kemall.trace.order.domain.repository.OrderRepository;
 import com.kemall.trace.order.domain.service.RefundAmountCalculator;
@@ -36,9 +37,10 @@ import java.util.Objects;
  *
  * <p>执行顺序严格遵守 DDL 实现约束：</p>
  * <ol>
- *   <li>Pay 退款（幂等，结果未知以同键重放）；</li>
+ *   <li>本地事务 A：校验可退 + 创建退款单（2 退款处理中）+ 操作记录；</li>
+ *   <li>Pay 退款（幂等，携带 tradeRefundOrderId / tradeRefundNo 作为业务身份，结果未知以同键重放）；</li>
  *   <li>退款成功后执行<b>独立库存补偿入库</b>（幂等，禁止对已扣减预占执行释放）；</li>
- *   <li>本地事务落库（明细/支付记录/订单金额），退满则完成取消终态。</li>
+ *   <li>本地事务 B：明细/支付记录/订单金额/退款单成功回写，退满则完成取消终态。</li>
  * </ol>
  * <p>RPC 全部在本地事务之外，不跨 RPC 持有数据库事务。</p>
  */
@@ -46,6 +48,14 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 public class RefundAppService {
+
+    /** Pay 退款状态：2 退款成功 */
+    private static final int PAY_REFUND_SUCCESS = 2;
+
+    /** Pay 退款状态：3 明确失败 / 4 已关闭（预占已在 Pay 侧释放） */
+    private static final int PAY_REFUND_FAILED = 3;
+
+    private static final int PAY_REFUND_CLOSED = 4;
 
     private final OrderRepository orderRepository;
 
@@ -95,29 +105,27 @@ public class RefundAppService {
             }
         }
 
-        // 本地事务：校验可退 + 操作记录（处理中）
-        txService.prepareRefund(tenantId, orderNo, key, requestHash,
-                command.getSource(), command.getOperatorId(), existing);
+        // 先按快照计算退款金额与明细（供建单与后续落库复用）
+        List<RefundAmountCalculator.LineResult> results = allocatePartial(snapshot, command);
+        long refundAmount = RefundAmountCalculator.totalAmount(results);
+        boolean fullyRefunded = refundAmount == snapshot.remainingRefundable();
+
+        // 本地事务 A：校验 + 退款单（含 tradeRefundOrderId/No）+ 操作记录
+        RefundPrep prep = txService.prepareRefund(tenantId, orderNo, key, requestHash,
+                command.getSource(), command.getOperatorId(), existing, results, fullyRefunded,
+                null, command.getReason());
 
         TradeOrder order = orderRepository.findByOrderNo(tenantId, orderNo)
                 .orElseThrow(() -> new OrderBusinessException(OrderErrorCode.ORDER_NOT_FOUND,
                         Map.of("orderNo", orderNo)));
-        List<RefundAmountCalculator.LineRequest> lines = command.getLines() == null ? List.of()
-                : command.getLines().stream()
-                .map(l -> new RefundAmountCalculator.LineRequest(l.getSkuId(),
-                        l.getQuantity() == null ? 0L : l.getQuantity()))
-                .toList();
-        List<RefundAmountCalculator.LineResult> results = RefundAmountCalculator.allocatePartial(
-                order.getItems(), lines, order.remainingRefundable());
-        long refundAmount = RefundAmountCalculator.totalAmount(results);
-        boolean fullyRefunded = refundAmount == order.remainingRefundable();
-
         try {
-            RefundRpcInfo info = executeRefundRpc(order, key, refundAmount, command.getReason());
+            RefundRpcInfo info = executeRefundRpc(order, key, refundAmount, command.getReason(),
+                    prep.refundOrderId(), prep.refundNo());
             compensateIfNeeded(order, key, results, info.getRefundNo());
             return txService.applyRefundResult(tenantId, orderNo, results, info.getRefundNo(),
                     refundAmount, fullyRefunded, OrderOperationType.SHOP_OTHER, key,
-                    command.getSource(), command.getOperatorId(), null, command.getReason());
+                    command.getSource(), command.getOperatorId(), null, command.getReason(),
+                    prep.refundOrderId());
         } catch (RuntimeException e) {
             txService.markCancelFailed(tenantId, OrderOperationType.SHOP_OTHER, key, orderNo, e.getMessage());
             throw e;
@@ -141,22 +149,39 @@ public class RefundAppService {
         }
         List<RefundAmountCalculator.LineResult> results =
                 RefundAmountCalculator.allocateRemaining(order.getItems(), target);
-        RefundRpcInfo info = executeRefundRpc(order, cancelKey, target, command.getReason());
+        // 本地事务 A：建退款单（3 订单取消退款）
+        RefundPrep prep = txService.prepareCancellationRefund(tenantId, orderNo, cancelKey,
+                command.getReasonType(), command.getReason(), results);
+        RefundRpcInfo info = executeRefundRpc(order, cancelKey, target, command.getReason(),
+                prep.refundOrderId(), prep.refundNo());
         compensateIfNeeded(order, cancelKey, results, info.getRefundNo());
         return txService.applyRefundResult(tenantId, orderNo, results, info.getRefundNo(), target,
                 true, OrderOperationType.CANCEL_ORDER, cancelKey,
                 command.getSource(), command.getOperatorId(),
-                command.getReasonType(), command.getReason());
+                command.getReasonType(), command.getReason(), prep.refundOrderId());
     }
 
     // ------------------------------------------------------------------
     // 内部
     // ------------------------------------------------------------------
 
+    private List<RefundAmountCalculator.LineResult> allocatePartial(TradeOrder order, RefundCommand command) {
+        List<RefundAmountCalculator.LineRequest> lines = command.getLines() == null ? List.of()
+                : command.getLines().stream()
+                .map(l -> new RefundAmountCalculator.LineRequest(l.getSkuId(),
+                        l.getQuantity() == null ? 0L : l.getQuantity()))
+                .toList();
+        return RefundAmountCalculator.allocatePartial(order.getItems(), lines, order.remainingRefundable());
+    }
+
     /**
-     * 调用 Pay 退款；结果非成功一律视为失败（同键重放由 Pay 侧幂等保证）。
+     * 调用 Pay 退款：携带 Trade 退款单业务身份，并按返回状态分派。
+     *
+     * <p>2 成功返回；3/4 明确失败回写退款单为失败并抛出；0/1/5 与通道异常视为结果未知，
+     * 保留退款单处理中，由调用方以同一幂等键重放。</p>
      */
-    private RefundRpcInfo executeRefundRpc(TradeOrder order, String key, long refundAmount, String reason) {
+    private RefundRpcInfo executeRefundRpc(TradeOrder order, String key, long refundAmount, String reason,
+                                           Long refundOrderId, String tradeRefundNo) {
         OrderPaymentRecord record = latestRefundablePaymentRecord(order);
         RefundRpcRequest request = new RefundRpcRequest();
         request.setTenantId(order.getTenantId());
@@ -164,9 +189,9 @@ public class RefundAppService {
         request.setOrderId(order.getId());
         request.setOrderNo(order.getOrderNo());
         request.setPaymentNo(record.getPaymentNo());
-        // TODO 退款子域建模后回填：refund_order.id / refund_no（Pay 按 (tenant_id, trade_refund_order_id) 唯一）
-        request.setTradeRefundOrderId(null);
-        request.setTradeRefundNo(null);
+        // Trade 退款单业务身份：Pay 侧按 (tenant_id, trade_refund_order_id) 唯一
+        request.setTradeRefundOrderId(refundOrderId);
+        request.setTradeRefundNo(tradeRefundNo);
         request.setRefundAmount(refundAmount);
         request.setCurrency(order.getCurrency());
         request.setReason(reason);
@@ -179,13 +204,24 @@ public class RefundAppService {
             throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_RPC_FAILED,
                     Map.of("orderNo", order.getOrderNo(), "reason", String.valueOf(e.getMessage())));
         }
-        if (info == null || !Integer.valueOf(2).equals(info.getRefundStatus())) {
-            // Pay 字典：仅 2=退款成功；0/1/5 结果未知须同键重放，3/4 明确失败
+        if (info == null) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_RPC_FAILED,
-                    Map.of("orderNo", order.getOrderNo(),
-                            "refundStatus", String.valueOf(info == null ? null : info.getRefundStatus())));
+                    Map.of("orderNo", order.getOrderNo(), "rule", "null refund result"));
         }
-        return info;
+        Integer status = info.getRefundStatus();
+        if (status != null && status == PAY_REFUND_SUCCESS) {
+            return info;
+        }
+        if (status != null && (status == PAY_REFUND_FAILED || status == PAY_REFUND_CLOSED)) {
+            // 明确失败：Pay 已释放预占，Trade 退款单置 4 退款失败（须以新请求重试）
+            txService.markRefundFailed(refundOrderId,
+                    "Pay退款明确失败 status=" + status + " " + info.getRefundNo());
+            throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_RPC_FAILED,
+                    Map.of("orderNo", order.getOrderNo(), "refundStatus", String.valueOf(status)));
+        }
+        // 0/1/5 结果未知：保留处理中，调用方以同键重放
+        throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_RPC_FAILED,
+                Map.of("orderNo", order.getOrderNo(), "refundStatus", String.valueOf(status)));
     }
 
     /**

@@ -41,6 +41,9 @@ public class OutboxDispatchService {
     /** 支付执行失败事件 topic（交易服务消费，仅记日志） */
     public static final String TOPIC_PAYMENT_FAILED = "pay-order-payment-failed";
 
+    /** 退款结果事件 topic（交易服务消费，仅记日志；落库仍靠同步 RPC 返回） */
+    public static final String TOPIC_REFUND_RESULT = "pay-order-refund-result";
+
     private final OutboxRepository outboxRepository;
 
     private final KafkaTemplate<String, String> kafkaTemplate;
@@ -133,6 +136,9 @@ public class OutboxDispatchService {
         }
         if (OutboxMessage.EVENT_PAYMENT_FAILED.equals(eventType)) {
             return TOPIC_PAYMENT_FAILED;
+        }
+        if (OutboxMessage.EVENT_REFUND_RESULT.equals(eventType)) {
+            return TOPIC_REFUND_RESULT;
         }
         throw new IllegalArgumentException("未注册的事件类型: " + eventType);
     }

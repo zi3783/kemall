@@ -60,6 +60,14 @@ public enum OrderErrorCode implements ErrorCode {
     ORDER_NOT_FULFILLING(45063, "订单不在履约中", 409),
 
     ORDER_RECEIVED_EVENT_DUPLICATED(45064, "签收事件重复（幂等忽略）", 409),
+
+    ORDER_REFUND_STATUS_INVALID(45065, "退款单状态不允许该操作", 409),
+
+    ORDER_PAYMENT_CREATING(45066, "支付单创建中，请稍后重试", 409),
+
+    ORDER_PAYMENT_NOT_PAYABLE(45067, "订单当前状态不可发起支付", 409),
+
+    ORDER_PAYMENT_EXECUTE_FAILED(45068, "发起支付执行失败", 502),
     ;
 
     private final Integer code;

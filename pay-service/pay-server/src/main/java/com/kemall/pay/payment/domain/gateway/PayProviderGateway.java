@@ -12,4 +12,9 @@ public interface PayProviderGateway {
      * 向支付通道发起执行。
      */
     ProviderExecuteResult execute(ProviderExecuteRequest request);
+
+    /**
+     * 向支付通道发起退款。
+     */
+    ProviderRefundResult refund(ProviderRefundRequest request);
 }

@@ -23,6 +23,9 @@ public final class PayOperation {
     /** 重新支付（幂等键 = 订单号 + 重付序号） */
     public static final String REPAY_PAYMENT = "REPAY_PAYMENT";
 
+    /** 发起退款（幂等键 = 调用方退款幂等键，业务身份 = tenant + trade_refund_order_id） */
+    public static final String CREATE_REFUND = "CREATE_REFUND";
+
     private PayOperation() {
     }
 }

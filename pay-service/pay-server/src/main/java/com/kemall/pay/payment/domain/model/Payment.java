@@ -248,6 +248,66 @@ public class Payment {
         this.status = PaymentStatus.FAILED;
     }
 
+    // ------------------------------------------------------------------
+    // 退款资金：预占 → 成功转入已退 / 失败释放
+    // ------------------------------------------------------------------
+
+    /**
+     * 预占退款金额：{@code refunding_amount += delta}。
+     *
+     * <p>约束 {@code refunded + refunding + delta <= paid}（与 DB CHECK 一致），
+     * 只有资金已到手（2 成功 / 5 部分退款）才允许预占。预占阶段不改变 payment.status，
+     * 避免退款失败时状态来回抖动。</p>
+     */
+    public void reserveRefund(long delta) {
+        if (!(status == PaymentStatus.SUCCESS || status == PaymentStatus.PARTIALLY_REFUNDED)) {
+            throw new PayBusinessException(PayErrorCode.PAY_REFUND_CONFLICT,
+                    Map.of("paymentNo", String.valueOf(paymentNo), "status", status.code(),
+                            "rule", "only paid payment can refund"));
+        }
+        if (delta <= 0) {
+            throw new PayBusinessException(PayErrorCode.PAY_AMOUNT_INVALID, Map.of("delta", delta));
+        }
+        long refunding = refundingAmount == null ? 0L : refundingAmount;
+        long refunded = refundedAmount == null ? 0L : refundedAmount;
+        long paid = paidAmount == null ? 0L : paidAmount;
+        if (refunded + refunding + delta > paid) {
+            throw new PayBusinessException(PayErrorCode.PAY_REFUND_AMOUNT_EXCEEDED,
+                    Map.of("paymentNo", String.valueOf(paymentNo), "delta", delta,
+                            "refunded", refunded, "refunding", refunding, "paid", paid));
+        }
+        this.refundingAmount = refunding + delta;
+    }
+
+    /**
+     * 退款成功结算：预占转已退，{@code refunding_amount -= delta; refunded_amount += delta}。
+     *
+     * <p>结算后按累计已退判定 5 部分退款 / 6 全额退款。</p>
+     */
+    public void commitRefund(long delta) {
+        long refunding = refundingAmount == null ? 0L : refundingAmount;
+        long refunded = refundedAmount == null ? 0L : refundedAmount;
+        if (delta <= 0 || refunding < delta) {
+            throw new PayBusinessException(PayErrorCode.PAY_REFUND_AMOUNT_EXCEEDED,
+                    Map.of("paymentNo", String.valueOf(paymentNo), "delta", delta,
+                            "refunding", refunding, "rule", "reservation insufficient"));
+        }
+        this.refundingAmount = refunding - delta;
+        this.refundedAmount = refunded + delta;
+        long paid = paidAmount == null ? 0L : paidAmount;
+        this.status = this.refundedAmount >= paid
+                ? PaymentStatus.REFUNDED
+                : PaymentStatus.PARTIALLY_REFUNDED;
+    }
+
+    /**
+     * 退款明确失败：释放预占，{@code refunding_amount -= delta}，状态不变。
+     */
+    public void releaseRefund(long delta) {
+        long refunding = refundingAmount == null ? 0L : refundingAmount;
+        this.refundingAmount = Math.max(0L, refunding - Math.max(0L, delta));
+    }
+
     public Long getId() {
         return id;
     }
