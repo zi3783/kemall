@@ -19,6 +19,7 @@
         <module>inventory-service</module>
         <module>trade-service</module>
         <module>pay-service</module>
+        <module>fulfill-service</module>
     </modules>
 
     <parent>
