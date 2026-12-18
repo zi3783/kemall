@@ -5,11 +5,11 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.kemall</groupId>
-        <artifactId>trace-service</artifactId>
+        <artifactId>trade-service</artifactId>
         <version>1.0-SNAPSHOT</version>
     </parent>
 
-    <artifactId>trace-server</artifactId>
+    <artifactId>trade-server</artifactId>
 
     <properties>
         <maven.compiler.source>21</maven.compiler.source>
@@ -21,7 +21,7 @@
         <!-- 本服务对外契约 -->
         <dependency>
             <groupId>com.kemall</groupId>
-            <artifactId>trace-api</artifactId>
+            <artifactId>trade-api</artifactId>
             <version>${project.version}</version>
             <scope>compile</scope>
         </dependency>

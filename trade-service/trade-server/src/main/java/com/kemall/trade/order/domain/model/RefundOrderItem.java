@@ -1,4 +1,4 @@
-package com.kemall.trace.order.domain.model;
+package com.kemall.trade.order.domain.model;
 
 import java.time.LocalDateTime;
 

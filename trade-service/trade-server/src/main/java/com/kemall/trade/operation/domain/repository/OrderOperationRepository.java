@@ -1,7 +1,7 @@
-package com.kemall.trace.operation.domain.repository;
+package com.kemall.trade.operation.domain.repository;
 
-import com.kemall.trace.operation.domain.model.OrderOperation;
-import com.kemall.trace.operation.domain.model.OrderOperationType;
+import com.kemall.trade.operation.domain.model.OrderOperation;
+import com.kemall.trade.operation.domain.model.OrderOperationType;
 
 import java.util.Optional;
 

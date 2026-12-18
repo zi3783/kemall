@@ -1,12 +1,12 @@
-package com.kemall.trace.ordergroup.domain.model;
+package com.kemall.trade.ordergroup.domain.model;
 
-import com.kemall.trace.order.domain.model.CancelStatus;
-import com.kemall.trace.order.domain.model.CancelTriggerSource;
-import com.kemall.trace.order.domain.model.OrderAmount;
-import com.kemall.trace.order.domain.model.PayStatus;
-import com.kemall.trace.ordergroup.domain.exception.OrderGroupBusinessException;
-import com.kemall.trace.ordergroup.domain.exception.OrderGroupErrorCode;
-import com.kemall.trace.ordergroup.domain.service.OrderGroupStatusAggregator;
+import com.kemall.trade.order.domain.model.CancelStatus;
+import com.kemall.trade.order.domain.model.CancelTriggerSource;
+import com.kemall.trade.order.domain.model.OrderAmount;
+import com.kemall.trade.order.domain.model.PayStatus;
+import com.kemall.trade.ordergroup.domain.exception.OrderGroupBusinessException;
+import com.kemall.trade.ordergroup.domain.exception.OrderGroupErrorCode;
+import com.kemall.trade.ordergroup.domain.service.OrderGroupStatusAggregator;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

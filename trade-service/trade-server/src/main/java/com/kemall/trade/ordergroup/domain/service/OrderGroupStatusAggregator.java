@@ -1,10 +1,10 @@
-package com.kemall.trace.ordergroup.domain.service;
+package com.kemall.trade.ordergroup.domain.service;
 
-import com.kemall.trace.order.domain.model.OrderAmount;
-import com.kemall.trace.order.domain.model.OrderStatus;
-import com.kemall.trace.order.domain.model.PayStatus;
-import com.kemall.trace.ordergroup.domain.model.OrderGroupChildSnapshot;
-import com.kemall.trace.ordergroup.domain.model.OrderGroupStatus;
+import com.kemall.trade.order.domain.model.OrderAmount;
+import com.kemall.trade.order.domain.model.OrderStatus;
+import com.kemall.trade.order.domain.model.PayStatus;
+import com.kemall.trade.ordergroup.domain.model.OrderGroupChildSnapshot;
+import com.kemall.trade.ordergroup.domain.model.OrderGroupStatus;
 
 import java.util.List;
 

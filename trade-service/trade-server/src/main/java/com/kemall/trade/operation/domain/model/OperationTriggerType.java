@@ -1,7 +1,7 @@
-package com.kemall.trace.operation.domain.model;
+package com.kemall.trade.operation.domain.model;
 
-import com.kemall.trace.operation.domain.exception.OperationBusinessException;
-import com.kemall.trace.operation.domain.exception.OperationErrorCode;
+import com.kemall.trade.operation.domain.exception.OperationBusinessException;
+import com.kemall.trade.operation.domain.exception.OperationErrorCode;
 
 import java.util.Map;
 

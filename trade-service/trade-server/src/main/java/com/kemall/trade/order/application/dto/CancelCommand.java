@@ -1,6 +1,6 @@
-package com.kemall.trace.order.application.dto;
+package com.kemall.trade.order.application.dto;
 
-import com.kemall.trace.order.domain.model.CancelTriggerSource;
+import com.kemall.trade.order.domain.model.CancelTriggerSource;
 import lombok.Builder;
 import lombok.Data;
 

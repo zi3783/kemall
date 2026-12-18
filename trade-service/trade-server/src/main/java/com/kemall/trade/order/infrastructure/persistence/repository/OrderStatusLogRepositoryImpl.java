@@ -1,9 +1,9 @@
-package com.kemall.trace.order.infrastructure.persistence.repository;
+package com.kemall.trade.order.infrastructure.persistence.repository;
 
-import com.kemall.trace.order.domain.model.OrderStatusLog;
-import com.kemall.trace.order.domain.repository.OrderStatusLogRepository;
-import com.kemall.trace.order.infrastructure.persistence.entity.OrderStatusLogPO;
-import com.kemall.trace.order.infrastructure.persistence.mapper.OrderStatusLogMapper;
+import com.kemall.trade.order.domain.model.OrderStatusLog;
+import com.kemall.trade.order.domain.repository.OrderStatusLogRepository;
+import com.kemall.trade.order.infrastructure.persistence.entity.OrderStatusLogPO;
+import com.kemall.trade.order.infrastructure.persistence.mapper.OrderStatusLogMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 

@@ -1,4 +1,4 @@
-package com.kemall.trace.order.controller.dto;
+package com.kemall.trade.order.controller.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;

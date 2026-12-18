@@ -1,4 +1,4 @@
-package com.kemall.trace.operation.domain.exception;
+package com.kemall.trade.operation.domain.exception;
 
 import com.kemall.common.contract.error.BusinessException;
 import com.kemall.common.contract.error.ErrorCode;

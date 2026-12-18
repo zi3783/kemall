@@ -1,4 +1,4 @@
-package com.kemall.trace.order.infrastructure.persistence.entity;
+package com.kemall.trade.order.infrastructure.persistence.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.kemall.common.data.entity.BasePO;

@@ -1,4 +1,4 @@
-package com.kemall.trace.operation.domain.model;
+package com.kemall.trade.operation.domain.model;
 
 /**
  * 幂等重放判定结果（订单操作幂等规则的输出）。

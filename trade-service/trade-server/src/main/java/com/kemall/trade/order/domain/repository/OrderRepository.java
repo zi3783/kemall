@@ -1,7 +1,7 @@
-package com.kemall.trace.order.domain.repository;
+package com.kemall.trade.order.domain.repository;
 
-import com.kemall.trace.order.domain.model.OrderPaymentRecord;
-import com.kemall.trace.order.domain.model.TradeOrder;
+import com.kemall.trade.order.domain.model.OrderPaymentRecord;
+import com.kemall.trade.order.domain.model.TradeOrder;
 
 import java.util.List;
 import java.util.Optional;

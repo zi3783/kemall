@@ -1,6 +1,6 @@
-package com.kemall.trace.order.controller.dto;
+package com.kemall.trade.order.controller.dto;
 
-import com.kemall.trace.order.domain.model.TradeOrder;
+import com.kemall.trade.order.domain.model.TradeOrder;
 import lombok.Builder;
 import lombok.Data;
 

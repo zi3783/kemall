@@ -1,10 +1,10 @@
-package com.kemall.trace.outbox.infrastructure.persistence.repository;
+package com.kemall.trade.outbox.infrastructure.persistence.repository;
 
-import com.kemall.trace.outbox.domain.model.OutboxMessage;
-import com.kemall.trace.outbox.domain.model.OutboxStatus;
-import com.kemall.trace.outbox.domain.repository.OutboxRepository;
-import com.kemall.trace.outbox.infrastructure.persistence.entity.OutboxMessagePO;
-import com.kemall.trace.outbox.infrastructure.persistence.mapper.OutboxMessageMapper;
+import com.kemall.trade.outbox.domain.model.OutboxMessage;
+import com.kemall.trade.outbox.domain.model.OutboxStatus;
+import com.kemall.trade.outbox.domain.repository.OutboxRepository;
+import com.kemall.trade.outbox.infrastructure.persistence.entity.OutboxMessagePO;
+import com.kemall.trade.outbox.infrastructure.persistence.mapper.OutboxMessageMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 

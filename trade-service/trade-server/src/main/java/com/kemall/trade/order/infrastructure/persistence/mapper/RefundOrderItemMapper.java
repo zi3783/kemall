@@ -1,7 +1,7 @@
-package com.kemall.trace.order.infrastructure.persistence.mapper;
+package com.kemall.trade.order.infrastructure.persistence.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.kemall.trace.order.infrastructure.persistence.entity.RefundOrderItemPO;
+import com.kemall.trade.order.infrastructure.persistence.entity.RefundOrderItemPO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;

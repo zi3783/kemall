@@ -1,10 +1,11 @@
-package com.kemall.trace.order.controller;
+package com.kemall.trade.order.controller;
 
 import com.kemall.common.contract.result.Result;
 import com.kemall.common.security.context.UserContext;
-import com.kemall.trace.order.application.dto.CreateOrderCommand;
-import com.kemall.trace.order.application.dto.CreateOrderResult;
-import com.kemall.trace.order.application.service.OrderCreateAppService;
+import com.kemall.trade.order.application.dto.CreateOrderCommand;
+import com.kemall.trade.order.application.dto.CreateOrderResult;
+import com.kemall.trade.order.application.service.OrderCreateAppService;
+import com.kemall.trace.order.controller.CreateOrderRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;

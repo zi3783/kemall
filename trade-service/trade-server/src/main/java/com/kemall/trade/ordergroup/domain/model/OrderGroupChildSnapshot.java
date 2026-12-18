@@ -1,9 +1,9 @@
-package com.kemall.trace.ordergroup.domain.model;
+package com.kemall.trade.ordergroup.domain.model;
 
-import com.kemall.trace.order.domain.model.OrderAmount;
-import com.kemall.trace.order.domain.model.OrderStatus;
-import com.kemall.trace.order.domain.model.PayStatus;
-import com.kemall.trace.order.domain.model.CancelStatus;
+import com.kemall.trade.order.domain.model.OrderAmount;
+import com.kemall.trade.order.domain.model.OrderStatus;
+import com.kemall.trade.order.domain.model.PayStatus;
+import com.kemall.trade.order.domain.model.CancelStatus;
 
 /**
  * 子订单快照（订单组聚合规则/取消预检的入参值对象）。

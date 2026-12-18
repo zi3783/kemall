@@ -1,7 +1,7 @@
-package com.kemall.trace.ordergroup.domain.model;
+package com.kemall.trade.ordergroup.domain.model;
 
-import com.kemall.trace.ordergroup.domain.exception.OrderGroupBusinessException;
-import com.kemall.trace.ordergroup.domain.exception.OrderGroupErrorCode;
+import com.kemall.trade.ordergroup.domain.exception.OrderGroupBusinessException;
+import com.kemall.trade.ordergroup.domain.exception.OrderGroupErrorCode;
 
 import java.util.Map;
 

@@ -1,6 +1,6 @@
-package com.kemall.trace.ordergroup.domain.repository;
+package com.kemall.trade.ordergroup.domain.repository;
 
-import com.kemall.trace.ordergroup.domain.model.TradeOrderGroup;
+import com.kemall.trade.ordergroup.domain.model.TradeOrderGroup;
 
 import java.util.List;
 import java.util.Optional;

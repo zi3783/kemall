@@ -1,6 +1,6 @@
-package com.kemall.trace.order.domain.repository;
+package com.kemall.trade.order.domain.repository;
 
-import com.kemall.trace.order.domain.model.OrderStatusLog;
+import com.kemall.trade.order.domain.model.OrderStatusLog;
 
 import java.util.List;
 

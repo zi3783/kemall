@@ -1,4 +1,4 @@
-package com.kemall.trace.outbox.application.service;
+package com.kemall.trade.outbox.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

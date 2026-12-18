@@ -1,6 +1,6 @@
-package com.kemall.trace.outbox.domain.repository;
+package com.kemall.trade.outbox.domain.repository;
 
-import com.kemall.trace.outbox.domain.model.OutboxMessage;
+import com.kemall.trade.outbox.domain.model.OutboxMessage;
 
 import java.util.List;
 

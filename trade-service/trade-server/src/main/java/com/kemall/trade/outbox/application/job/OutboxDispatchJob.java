@@ -1,6 +1,6 @@
-package com.kemall.trace.outbox.application.job;
+package com.kemall.trade.outbox.application.job;
 
-import com.kemall.trace.outbox.application.service.OutboxDispatchService;
+import com.kemall.trade.outbox.application.service.OutboxDispatchService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * Outbox 到期消息投递定时任务（兜底通道）。
  *
- * <p>正常路径由 {@link com.kemall.trace.outbox.application.service.OutboxImmediateTrigger}
+ * <p>正常路径由 {@link com.kemall.trade.outbox.application.service.OutboxImmediateTrigger}
  * 在业务事务提交后立即投递；本任务每 30 秒补扫一次，负责：</p>
  * <ul>
  *   <li>立即投递失败（broker 不可用等）后的重试；</li>

@@ -1,6 +1,6 @@
-package com.kemall.trace.order.domain.repository;
+package com.kemall.trade.order.domain.repository;
 
-import com.kemall.trace.order.domain.model.RefundOrder;
+import com.kemall.trade.order.domain.model.RefundOrder;
 
 import java.util.Optional;
 

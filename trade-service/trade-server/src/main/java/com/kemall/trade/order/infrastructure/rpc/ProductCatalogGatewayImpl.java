@@ -1,10 +1,10 @@
-package com.kemall.trace.order.infrastructure.rpc;
+package com.kemall.trade.order.infrastructure.rpc;
 
 import com.kemall.product.api.rpc.ProductCatalogRpcService;
 import com.kemall.product.api.rpc.ProductSkuSnapshotRpcInfo;
-import com.kemall.trace.order.domain.exception.OrderBusinessException;
-import com.kemall.trace.order.domain.exception.OrderErrorCode;
-import com.kemall.trace.order.domain.gateway.ProductCatalogGateway;
+import com.kemall.trade.order.domain.exception.OrderBusinessException;
+import com.kemall.trade.order.domain.exception.OrderErrorCode;
+import com.kemall.trade.order.domain.gateway.ProductCatalogGateway;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Component;
 

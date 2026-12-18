@@ -1,4 +1,4 @@
-package com.kemall.trace.outbox.domain.model;
+package com.kemall.trade.outbox.domain.model;
 
 /**
  * Outbox 消息状态（outbox_message.status）。

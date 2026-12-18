@@ -1,4 +1,4 @@
-package com.kemall.trace.order.application.service;
+package com.kemall.trade.order.application.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;

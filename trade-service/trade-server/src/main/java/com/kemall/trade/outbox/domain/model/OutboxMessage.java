@@ -1,4 +1,4 @@
-package com.kemall.trace.outbox.domain.model;
+package com.kemall.trade.outbox.domain.model;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;

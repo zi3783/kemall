@@ -1,7 +1,7 @@
-package com.kemall.trace.outbox.infrastructure.persistence.mapper;
+package com.kemall.trade.outbox.infrastructure.persistence.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.kemall.trace.outbox.infrastructure.persistence.entity.OutboxMessagePO;
+import com.kemall.trade.outbox.infrastructure.persistence.entity.OutboxMessagePO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;

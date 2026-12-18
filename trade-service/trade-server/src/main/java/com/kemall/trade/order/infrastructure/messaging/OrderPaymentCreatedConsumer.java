@@ -1,9 +1,9 @@
-package com.kemall.trace.order.infrastructure.messaging;
+package com.kemall.trade.order.infrastructure.messaging;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.kemall.trace.order.application.service.OrderPaymentAppService;
-import com.kemall.trace.order.domain.exception.OrderBusinessException;
+import com.kemall.trade.order.application.service.OrderPaymentAppService;
+import com.kemall.trade.order.domain.exception.OrderBusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;

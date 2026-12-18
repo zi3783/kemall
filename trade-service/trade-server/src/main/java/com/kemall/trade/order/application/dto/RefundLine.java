@@ -1,4 +1,4 @@
-package com.kemall.trace.order.application.dto;
+package com.kemall.trade.order.application.dto;
 
 import lombok.Data;
 

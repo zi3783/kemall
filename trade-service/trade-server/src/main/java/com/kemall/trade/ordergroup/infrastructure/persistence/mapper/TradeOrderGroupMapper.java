@@ -1,7 +1,7 @@
-package com.kemall.trace.ordergroup.infrastructure.persistence.mapper;
+package com.kemall.trade.ordergroup.infrastructure.persistence.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.kemall.trace.ordergroup.infrastructure.persistence.entity.TradeOrderGroupPO;
+import com.kemall.trade.ordergroup.infrastructure.persistence.entity.TradeOrderGroupPO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;

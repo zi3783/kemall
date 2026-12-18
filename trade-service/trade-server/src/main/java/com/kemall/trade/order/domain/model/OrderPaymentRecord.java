@@ -1,7 +1,7 @@
-package com.kemall.trace.order.domain.model;
+package com.kemall.trade.order.domain.model;
 
-import com.kemall.trace.order.domain.exception.OrderBusinessException;
-import com.kemall.trace.order.domain.exception.OrderErrorCode;
+import com.kemall.trade.order.domain.exception.OrderBusinessException;
+import com.kemall.trade.order.domain.exception.OrderErrorCode;
 
 import java.time.LocalDateTime;
 import java.util.Map;

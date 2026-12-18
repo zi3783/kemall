@@ -1,11 +1,11 @@
-package com.kemall.trace.order.application.service;
+package com.kemall.trade.order.application.service;
 
 import com.kemall.inventory.api.rpc.dto.ReservationRpcInfo;
 import com.kemall.inventory.api.rpc.dto.ReserveOrderLineRpc;
-import com.kemall.trace.order.application.dto.OrderDraft;
-import com.kemall.trace.order.application.tcc.OrderCreateTccAction;
-import com.kemall.trace.order.domain.gateway.InventoryReservationTccGateway;
-import com.kemall.trace.order.domain.model.TradeOrder;
+import com.kemall.trade.order.application.dto.OrderDraft;
+import com.kemall.trade.order.application.tcc.OrderCreateTccAction;
+import com.kemall.trade.order.domain.gateway.InventoryReservationTccGateway;
+import com.kemall.trade.order.domain.model.TradeOrder;
 import lombok.RequiredArgsConstructor;
 import org.apache.seata.spring.annotation.GlobalTransactional;
 import org.springframework.stereotype.Component;

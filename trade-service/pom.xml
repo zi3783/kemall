@@ -9,11 +9,11 @@
         <version>1.0-SNAPSHOT</version>
     </parent>
 
-    <artifactId>trace-service</artifactId>
+    <artifactId>trade-service</artifactId>
     <packaging>pom</packaging>
     <modules>
-        <module>trace-api</module>
-        <module>trace-server</module>
+        <module>trade-api</module>
+        <module>trade-server</module>
     </modules>
 
     <properties>

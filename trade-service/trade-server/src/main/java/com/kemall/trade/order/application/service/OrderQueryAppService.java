@@ -1,20 +1,20 @@
-package com.kemall.trace.order.application.service;
+package com.kemall.trade.order.application.service;
 
 import com.kemall.common.contract.result.PageQuery;
 import com.kemall.common.contract.result.PageResult;
-import com.kemall.trace.order.controller.dto.OrderDetailResp;
-import com.kemall.trace.order.controller.dto.OrderGroupDetailResp;
-import com.kemall.trace.order.controller.dto.OrderGroupResp;
-import com.kemall.trace.order.controller.dto.OrderSummaryResp;
-import com.kemall.trace.order.domain.exception.OrderBusinessException;
-import com.kemall.trace.order.domain.exception.OrderErrorCode;
-import com.kemall.trace.order.domain.model.OrderStatus;
-import com.kemall.trace.order.domain.model.TradeOrder;
-import com.kemall.trace.order.domain.repository.OrderRepository;
-import com.kemall.trace.ordergroup.domain.exception.OrderGroupBusinessException;
-import com.kemall.trace.ordergroup.domain.exception.OrderGroupErrorCode;
-import com.kemall.trace.ordergroup.domain.model.TradeOrderGroup;
-import com.kemall.trace.ordergroup.domain.repository.OrderGroupRepository;
+import com.kemall.trade.order.controller.dto.OrderDetailResp;
+import com.kemall.trade.order.controller.dto.OrderGroupDetailResp;
+import com.kemall.trade.order.controller.dto.OrderGroupResp;
+import com.kemall.trade.order.controller.dto.OrderSummaryResp;
+import com.kemall.trade.order.domain.exception.OrderBusinessException;
+import com.kemall.trade.order.domain.exception.OrderErrorCode;
+import com.kemall.trade.order.domain.model.OrderStatus;
+import com.kemall.trade.order.domain.model.TradeOrder;
+import com.kemall.trade.order.domain.repository.OrderRepository;
+import com.kemall.trade.ordergroup.domain.exception.OrderGroupBusinessException;
+import com.kemall.trade.ordergroup.domain.exception.OrderGroupErrorCode;
+import com.kemall.trade.ordergroup.domain.model.TradeOrderGroup;
+import com.kemall.trade.ordergroup.domain.repository.OrderGroupRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 

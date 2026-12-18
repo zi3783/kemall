@@ -1,4 +1,4 @@
-package com.kemall.trace.ordergroup.domain.exception;
+package com.kemall.trade.ordergroup.domain.exception;
 
 import com.kemall.common.contract.error.ErrorCode;
 

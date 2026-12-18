@@ -1,4 +1,4 @@
-package com.kemall.trace.order.domain.gateway;
+package com.kemall.trade.order.domain.gateway;
 
 import com.kemall.inventory.api.rpc.dto.ReservationRpcInfo;
 import com.kemall.inventory.api.rpc.dto.ReserveOrderLineRpc;

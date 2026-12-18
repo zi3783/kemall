@@ -1,4 +1,4 @@
-package com.kemall.trace.order.domain.gateway;
+package com.kemall.trade.order.domain.gateway;
 
 import com.kemall.product.api.rpc.ProductSkuSnapshotRpcInfo;
 

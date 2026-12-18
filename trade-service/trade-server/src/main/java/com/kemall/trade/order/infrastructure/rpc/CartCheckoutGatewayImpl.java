@@ -1,11 +1,11 @@
-package com.kemall.trace.order.infrastructure.rpc;
+package com.kemall.trade.order.infrastructure.rpc;
 
 import com.kemall.cart.api.dto.cartcheckout.CheckoutPreviewInfo;
 import com.kemall.cart.api.dto.cartcheckout.CheckoutPreviewRequest;
 import com.kemall.cart.api.rpc.CartCheckoutRpcService;
-import com.kemall.trace.order.domain.exception.OrderBusinessException;
-import com.kemall.trace.order.domain.exception.OrderErrorCode;
-import com.kemall.trace.order.domain.gateway.CartCheckoutGateway;
+import com.kemall.trade.order.domain.exception.OrderBusinessException;
+import com.kemall.trade.order.domain.exception.OrderErrorCode;
+import com.kemall.trade.order.domain.gateway.CartCheckoutGateway;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Component;
 
