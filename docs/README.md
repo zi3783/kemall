@@ -2,13 +2,13 @@
 
 ## 1. 项目定位
 
-Kemall 是基于 Spring Boot 3 / Spring Cloud 的多租户电商后端工程。当前构建的模块为公共基础库 `common`、统一入口 `gateway`、身份权限服务 `iam-service`、商品服务 `product-service`、购物车服务 `cart-service`、搜索服务 `search-service`、数据同步服务 `data-sync-service` 与库存服务 `inventory-service`；仓库根目录下的 `kemall-account`、`kemall-trade` 等目录尚未纳入根 pom，不参与当前构建。
+Kemall 是基于 Spring Boot 3 / Spring Cloud 的多租户电商后端工程。当前构建的模块为公共基础库 `common`、统一入口 `gateway`、身份权限服务 `iam-service`、商品服务 `product-service`、购物车服务 `cart-service`、搜索服务 `search-service`、数据同步服务 `data-sync-service`、库存服务 `inventory-service`、交易服务 `trace-service` 与支付服务 `pay-service`；仓库根目录下的 `kemall-account`、`kemall-trade` 等目录尚未纳入根 pom，不参与当前构建。
 
 ### 技术栈版本
 
 | 组件 | 版本 | 说明 |
 | --- | --- | --- |
-| Java | 17 | 生效编译级别（spring-boot-starter-parent 的 `maven.compiler.release=17` 覆盖根 pom 的 source/target=21） |
+| Java | 21 | 根 pom `maven.compiler.release=21`，全模块按 JDK 21 编译 |
 | Spring Boot | 3.2.11 | 根 pom parent |
 | Spring Cloud | 2023.0.3 | `spring-cloud-dependencies` |
 | Spring Cloud Alibaba | 2023.0.3.1 | `spring-cloud-alibaba-dependencies` |
@@ -24,7 +24,7 @@ Kemall 是基于 Spring Boot 3 / Spring Cloud 的多租户电商后端工程。�
 | MapStruct | 1.6.3 | 对象映射 |
 | Lombok | 随 Spring Boot 管理 | 编译期简化代码 |
 
-Seata 2.5.0、xxl-job 3.1.1 目前仅在根 pom 中做版本管理，当前模块未启用；Dubbo 已升级到 3.3.6，并在 product-service（Provider）与 cart-service（Consumer）启用，登录态经 common-security 的 rpc 子包透传；Elasticsearch Java 8.13.3 已用于 search-service 与 data-sync-service，消息队列使用 Spring Kafka（版本由 Spring Boot BOM 管理）。
+Seata 2.5.0 已在 trace-service 启用（下单 TCC：库存预占 + 订单落库，pay-service 不参与全局事务）；xxl-job 3.1.1 仅在根 pom 中做版本管理，当前模块未启用。Dubbo 3.3.6 在 product-service / inventory-service / trace-service / pay-service（Provider）与 trace-service / cart-service（Consumer）启用，登录态经 common-security 的 rpc 子包透传；Elasticsearch Java 8.13.3 已用于 search-service 与 data-sync-service；消息队列使用 Spring Kafka（版本由 Spring Boot BOM 管理），交易与支付通过 Outbox + Kafka 做最终一致。
 
 ### 服务端口
 
@@ -37,6 +37,8 @@ Seata 2.5.0、xxl-job 3.1.1 目前仅在根 pom 中做版本管理，当前模�
 | search-service | 8085 | `search-service` |
 | cart-service | 8086 | `cart-service` |
 | inventory-service | 8087（Dubbo 20882） | `inventory-service` |
+| trace-service | 8088（Dubbo 20883） | `trace-service` |
+| pay-service | 8089（Dubbo 20884） | `pay-service` |
 
 ## 2. 模块地图
 
@@ -49,6 +51,9 @@ graph TD
     K --> S[search-service<br/>聚合 pom]
     K --> D[data-sync-service<br/>8084]
     K --> CT[cart-service<br/>聚合 pom]
+    K --> IV[inventory-service<br/>8087 / Dubbo 20882]
+    K --> TR[trace-service<br/>8088 / Dubbo 20883]
+    K --> PY[pay-service<br/>8089 / Dubbo 20884]
 
     C --> CC[common-contract<br/>纯契约]
     C --> CW[common-web<br/>Web 横切]
@@ -91,6 +96,9 @@ graph TD
 | product-service/product-server | SPU / SKU / 媒体 / 属性 / 规格 / 分类管理，消费者商品详情、SKU 与分类树，内部 Dubbo SKU 快照查询 |
 | [search-service/search-server](search/search-api.md) | 基于 ES 的商品搜索与搜索补全 |
 | [data-sync-service](sync/data-sync-service.md) | 消费 Canal Kafka 消息，组装商品文档写入 ES，并提供每日对账与全量重建 |
+| [inventory-service](inventory/inventory-service.md) | 库存、预占、流水与操作幂等（Dubbo Provider） |
+| [trace-service](trace/trace-service.md) | 下单 TCC、订单/订单组查询、C 端发起支付、取消、SKU 部分退款、履约签收、Outbox 投递 |
+| [pay-service](pay/pay-service.md) | 支付单与支付执行尝试、退款单与退款执行尝试、桩支付通道、Outbox 投递 |
 
 ## 3. 本地启动顺序与环境依赖
 
@@ -99,9 +107,9 @@ graph TD
 | 依赖 | 默认地址 | 配置方式 |
 | --- | --- | --- |
 | Nacos | `172.24.223.134:8848`（dev） | `ke.addr`；网关默认回退 `127.0.0.1` |
-| MySQL | `172.24.223.134:3306`，库 `iam_db` | iam-service 的 `spring.datasource.*` |
+| MySQL | `172.24.223.134:3306`，库 `iam_db` / `inventory_db` / `trade_db` / `pay_db` | 各服务 `spring.datasource.*` |
 | MySQL | `172.24.223.134:3307`，库 `product_db` | product-service / data-sync-service 的 `spring.datasource.*` |
-| Kafka | `172.24.223.134:9092`，Topic `product_sync_version` | data-sync-service 的 `spring.kafka.*` |
+| Kafka | `172.24.223.134:9092`，Topic `product_sync_version`（同步）、`trade-order-payment-create` / `trade-order-timeout` / `pay-order-payment-*` / `pay-order-refund-result`（交易支付） | data-sync-service / trace-service / pay-service 的 `spring.kafka.*` |
 | Elasticsearch | `172.24.223.134:9200`，别名 `kemall_spu` | search-service / data-sync-service 的 `kemall.elasticsearch.*` |
 | Redis | `172.24.223.134:6379`，db `0` | 网关与 IAM 的 `spring.data.redis.*` |
 
@@ -112,9 +120,9 @@ graph TD
 ### 3.2 启动顺序
 
 1. 启动 Nacos（8848）。
-2. 启动 MySQL：3306 的 `iam_db`；3307 的 `product_db`（执行建表与 `product-service/sql` 下的迁移脚本）。
+2. 启动 MySQL：3306 的 `iam_db` / `inventory_db` / `trade_db` / `pay_db`；3307 的 `product_db`（执行各服务 `sql/` 下的建表脚本；交易与支付联调再执行 `pay_test_data.sql`、`trade_test_data.sql`）。
 3. 启动 Redis（6379）、Kafka（9092）与 Elasticsearch（9200，需安装 IK 分词插件）。
-4. 启动 iam-service（8082）、product-service（8083）、search-service（8085）与 data-sync-service（8084），确认已注册到 Nacos。
+4. 启动 iam-service（8082）、product-service（8083）、search-service（8085）、data-sync-service（8084）、inventory-service（8087）、pay-service（8089）与 trace-service（8088），确认已注册到 Nacos。
 5. 启动 gateway（8081），确认已注册到 Nacos。
 
 启动后访问：
@@ -123,7 +131,9 @@ graph TD
 - IAM 文档：`http://127.0.0.1:8082/doc.html`
 - 商品文档：`http://127.0.0.1:8083/doc.html`
 - 搜索文档：`http://127.0.0.1:8085/doc.html`
-- 业务接口入口：`http://127.0.0.1:8081/api/iam/v1/...`、`http://127.0.0.1:8081/api/product/v1/...`、`http://127.0.0.1:8081/api/search/v1/...`
+- 交易文档：`http://127.0.0.1:8088/doc.html`
+- 支付文档：`http://127.0.0.1:8089/doc.html`
+- 业务接口入口：`http://127.0.0.1:8081/api/iam/v1/...`、`http://127.0.0.1:8081/api/product/v1/...`、`http://127.0.0.1:8081/api/search/v1/...`、`http://127.0.0.1:8081/api/trace/v1/...`
 
 ### 3.3 开发期运行
 
@@ -183,5 +193,7 @@ java -jar iam-service/iam-server/target/iam-server-1.0-SNAPSHOT.jar --ke.addr=<h
 | [购物车服务](cart/cart-service.md) | cart-service 领域模型、15 个接口（含明细增删改）、商品实时校验、结算预览、测试账户与数据准备 |
 | [数据同步服务](sync/data-sync-service.md) | Canal → Kafka → ES 同步契约、索引结构、对账与全量重建 |
 | [库存服务](inventory/inventory-service.md) | inventory-service 五个子域（仓库 / 库存 / 操作幂等 / 流水 / 预占）、Redisson 并发控制、HTTP 接口、过期预占定时任务、44000 段错误码 |
+| [交易服务](trace/trace-service.md) | trace-service 订单/支付记录/退款单模型与状态机、下单 TCC、C 端发起支付、退款两阶段、Outbox 立即投递、45000 段错误码、测试数据 |
+| [支付服务](pay/pay-service.md) | pay-service 支付单/执行尝试/退款单/退款尝试、两段事务执行、幂等门闩与加锁顺序、桩通道配置、46000 段错误码、测试数据 |
 | [库存内部 RPC 契约](inventory/inventory-rpc-api.md) | inventory-service 的 Dubbo `InventoryStockRpcService` / `InventoryReservationRpcService`（内网，幂等键显式传参） |
 | [网关](gateway/README.md) | 请求链路、鉴权细节、路由表、Nacos 与 locator、文档聚合、配置与排错 |

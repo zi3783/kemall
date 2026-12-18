@@ -243,4 +243,6 @@ public interface InventoryOrderRpcService {
 
 - 一期：订单服务编排 `创建订单 → reserve → 支付 → deduct / release`，用订单状态机 + 本地消息表保证可靠补偿；库存接口已幂等，编排方凭幂等键安全重试。
 - **空回滚由编排方规避**：仅在 reserve 成功后才会发起 release，库存侧 `release` 对不存在单号保持报 `44061` 不改。
-- 二期可引入 Seata 2.5.0（根 pom 已管理版本）：库存侧加 `@TwoPhaseBusinessAction` 即可，届时尚需补**空回滚返回成功**与**防悬挂**（空回滚落已释放占位记录）两点；AT 模式不采用（与现有原子条件 UPDATE + 幂等设计重复，全局锁损害高并发）。
+- 现状：trace-service 已启用 Seata 2.5.0 TCC（`OrderCreateTccAction`），Try 阶段调用库存 `reserve`，Confirm 阶段落订单并标记预占已扣减，Cancel 阶段调用库存 `release`（幂等键与下单请求一致）。
+- 库存侧仍保持**幂等接口**语义（不做 `@TwoPhaseBusinessAction` 改造）：编排方凭幂等键安全重试，空回滚由编排方规避——仅在 reserve 成功后才会发起 release，库存侧 `release` 对不存在单号保持报 `44061`。
+- AT 模式不采用（与现有原子条件 UPDATE + 幂等设计重复，全局锁损害高并发）。

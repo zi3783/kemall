@@ -25,8 +25,6 @@ public enum PayErrorCode implements ErrorCode {
 
     PAY_IDEMPOTENCY_FAILED(46019, "该幂等键对应的请求已最终失败", 409),
 
-    PAY_REFUND_NOT_SUPPORTED(46020, "退款能力尚未开放", 501),
-
     PAY_CLOSE_REASON_INVALID(46021, "关闭原因类型不合法", 400),
 
     PAY_EXECUTE_CONFLICT(46022, "支付执行与当前支付单状态冲突", 409),
