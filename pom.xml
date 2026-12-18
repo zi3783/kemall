@@ -17,7 +17,7 @@
         <module>search-service</module>
         <module>cart-service</module>
         <module>inventory-service</module>
-        <module>trace-service</module>
+        <module>trade-service</module>
         <module>pay-service</module>
     </modules>
 
