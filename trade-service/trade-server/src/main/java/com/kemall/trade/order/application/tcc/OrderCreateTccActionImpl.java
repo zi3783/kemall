@@ -11,9 +11,11 @@ import com.kemall.trade.order.application.dto.OrderDraft;
 import com.kemall.trade.order.domain.exception.OrderBusinessException;
 import com.kemall.trade.order.domain.exception.OrderErrorCode;
 import com.kemall.trade.order.domain.model.OrderPaymentRecord;
+import com.kemall.trade.order.domain.model.OrderReceiver;
 import com.kemall.trade.order.domain.model.OrderStatus;
 import com.kemall.trade.order.domain.model.OrderStatusLog;
 import com.kemall.trade.order.domain.model.TradeOrder;
+import com.kemall.trade.order.domain.repository.OrderReceiverRepository;
 import com.kemall.trade.order.domain.repository.OrderRepository;
 import com.kemall.trade.order.domain.repository.OrderStatusLogRepository;
 import com.kemall.trade.ordergroup.domain.model.OrderGroupChildSnapshot;
@@ -52,6 +54,8 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
 
     private final OrderRepository orderRepository;
 
+    private final OrderReceiverRepository orderReceiverRepository;
+
     private final OrderGroupRepository orderGroupRepository;
 
     private final OrderOperationRepository operationRepository;
@@ -80,6 +84,13 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
         draft.getOrders().stream()
                 .sorted(Comparator.comparing(TradeOrder::getShopId))
                 .forEach(orderRepository::save);
+
+        // 收货地址快照：与订单同一本地事务落库（发货只读该快照）
+        if (draft.getReceivers() != null) {
+            draft.getReceivers().stream()
+                    .sorted(Comparator.comparing(OrderReceiver::getShopId))
+                    .forEach(orderReceiverRepository::save);
+        }
 
         // 操作记录 + 状态日志
         for (TradeOrder order : draft.getOrders()) {

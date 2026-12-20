@@ -68,6 +68,8 @@ public enum OrderErrorCode implements ErrorCode {
     ORDER_PAYMENT_NOT_PAYABLE(45067, "订单当前状态不可发起支付", 409),
 
     ORDER_PAYMENT_EXECUTE_FAILED(45068, "发起支付执行失败", 502),
+
+    ORDER_RECEIVER_REQUIRED(45069, "收货地址信息不完整", 400),
     ;
 
     private final Integer code;

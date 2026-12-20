@@ -25,11 +25,17 @@ public class OutboxMessage {
     /** 事件类型：订单支付超时（到期自动取消） */
     public static final String EVENT_ORDER_PAYMENT_TIMEOUT = "ORDER_PAYMENT_TIMEOUT";
 
+    /** 事件类型：订单已支付（支付成功入账后发布，履约服务消费创建履约单） */
+    public static final String EVENT_ORDER_PAID = "ORDER_PAID";
+
     /** 事件 ID 前缀：创建支付单 */
     public static final String EVENT_ID_PREFIX_PAYMENT_CREATE = "PAYMENT-CREATE:";
 
     /** 事件 ID 前缀：支付超时 */
     public static final String EVENT_ID_PREFIX_TIMEOUT = "TIMEOUT:";
+
+    /** 事件 ID 前缀：订单已支付 */
+    public static final String EVENT_ID_PREFIX_ORDER_PAID = "ORDER-PAID:";
 
     public static final String AGGREGATE_ORDER = "ORDER";
 
@@ -129,5 +135,32 @@ public class OutboxMessage {
      */
     public static String paymentTimeoutEventId(String orderNo) {
         return EVENT_ID_PREFIX_TIMEOUT + orderNo;
+    }
+
+    /**
+     * 订单已支付事件（支付成功入账同一事务写入）：nextRetryAt = now，立即投递。
+     */
+    public static OutboxMessage orderPaid(String eventId, Long tenantId, Long shopId,
+                                          Long orderId, String payload) {
+        return OutboxMessage.builder()
+                .eventId(eventId)
+                .tenantId(tenantId)
+                .shopId(shopId)
+                .aggregateType(AGGREGATE_ORDER)
+                .aggregateId(orderId)
+                .eventType(EVENT_ORDER_PAID)
+                .eventVersion(1)
+                .payload(payload)
+                .status(OutboxStatus.PENDING)
+                .retryCount(0)
+                .nextRetryAt(LocalDateTime.now())
+                .build();
+    }
+
+    /**
+     * 订单已支付事件 ID（按订单号唯一，uk_outbox_event_id 兜底重复消费）。
+     */
+    public static String orderPaidEventId(String orderNo) {
+        return EVENT_ID_PREFIX_ORDER_PAID + orderNo;
     }
 }

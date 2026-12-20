@@ -5,7 +5,7 @@ import com.kemall.common.security.context.UserContext;
 import com.kemall.trade.order.application.dto.CreateOrderCommand;
 import com.kemall.trade.order.application.dto.CreateOrderResult;
 import com.kemall.trade.order.application.service.OrderCreateAppService;
-import com.kemall.trace.order.controller.CreateOrderRequest;
+import com.kemall.trade.order.controller.dto.CreateOrderRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +42,7 @@ public class OrderCreateController {
                 .currency(request.getCurrency())
                 .idempotencyKey(idempotencyKey)
                 .forceGroup(false)
+                .receiver(request.getReceiver())
                 .build()));
     }
 
@@ -58,6 +59,7 @@ public class OrderCreateController {
                 .currency(request.getCurrency())
                 .idempotencyKey(idempotencyKey)
                 .forceGroup(true)
+                .receiver(request.getReceiver())
                 .build()));
     }
 }

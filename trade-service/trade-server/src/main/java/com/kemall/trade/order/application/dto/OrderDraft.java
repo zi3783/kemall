@@ -1,5 +1,6 @@
 package com.kemall.trade.order.application.dto;
 
+import com.kemall.trade.order.domain.model.OrderReceiver;
 import com.kemall.trade.order.domain.model.TradeOrder;
 import com.kemall.trade.ordergroup.domain.model.TradeOrderGroup;
 import lombok.Builder;
@@ -33,4 +34,7 @@ public class OrderDraft {
 
     /** 请求规范化哈希（操作记录 request_hash） */
     private String requestHash;
+
+    /** 收货地址快照（每个子订单一条，Try 阶段与订单同事务落库） */
+    private List<OrderReceiver> receivers;
 }

@@ -44,6 +44,9 @@ public class OutboxDispatchService {
     /** 超时取消事件 topic（trace-service 自身消费） */
     public static final String TOPIC_ORDER_PAYMENT_TIMEOUT = "trade-order-timeout";
 
+    /** 订单已支付事件 topic（fulfill-service 消费，创建履约单） */
+    public static final String TOPIC_ORDER_PAID = "trade-order-paid";
+
     private final OutboxRepository outboxRepository;
 
     private final OrderRepository orderRepository;
@@ -175,6 +178,9 @@ public class OutboxDispatchService {
         }
         if (OutboxMessage.EVENT_ORDER_PAYMENT_TIMEOUT.equals(eventType)) {
             return TOPIC_ORDER_PAYMENT_TIMEOUT;
+        }
+        if (OutboxMessage.EVENT_ORDER_PAID.equals(eventType)) {
+            return TOPIC_ORDER_PAID;
         }
         throw new IllegalArgumentException("未注册的事件类型: " + eventType);
     }

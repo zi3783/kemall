@@ -23,6 +23,8 @@ import com.kemall.trade.order.domain.gateway.ProductCatalogGateway;
 import com.kemall.trade.order.domain.model.OrderAmount;
 import com.kemall.trade.order.domain.model.TradeOrder;
 import com.kemall.trade.order.domain.model.TradeOrderItem;
+import com.kemall.trade.order.application.dto.ReceiverInfo;
+import com.kemall.trade.order.domain.model.OrderReceiver;
 import com.kemall.trade.order.domain.repository.OrderRepository;
 import com.kemall.trade.ordergroup.domain.model.TradeOrderGroup;
 import lombok.RequiredArgsConstructor;
@@ -97,13 +99,16 @@ public class OrderCreateAppService {
 
         // 按店铺拆分构造子订单（shopId 升序）
         List<TradeOrder> orders = new ArrayList<>();
+        List<OrderReceiver> receivers = new ArrayList<>();
         List<CheckoutGroupInfo> sortedGroups = groups.stream()
                 .sorted(Comparator.comparing(CheckoutGroupInfo::getShopId)).toList();
         boolean asGroup = command.isForceGroup() || sortedGroups.size() > 1;
         String groupNo = asGroup ? "TG" + IdWorker.getId() : null;
         Long groupId = asGroup ? IdWorker.getId() : null;
         for (CheckoutGroupInfo group : sortedGroups) {
-            orders.add(buildOrder(tenantId, userId, group, groupId, currency, paymentDeadline, snapshots));
+            TradeOrder order = buildOrder(tenantId, userId, group, groupId, currency, paymentDeadline, snapshots);
+            orders.add(order);
+            receivers.add(buildReceiver(tenantId, command.getReceiver(), order));
         }
 
         TradeOrderGroup orderGroup = asGroup
@@ -142,6 +147,7 @@ public class OrderCreateAppService {
                 .currency(currency)
                 .group(orderGroup)
                 .orders(orders)
+                .receivers(receivers)
                 .idempotencyKey(idempotencyKey)
                 .requestHash(requestHash)
                 .build();
@@ -202,6 +208,19 @@ public class OrderCreateAppService {
             order.attachItem(item);
         }
         return order;
+    }
+
+    /**
+     * 构造订单收货地址快照（必填，缺失直接拒绝；同一请求的全部子订单共用一份地址）。
+     */
+    private OrderReceiver buildReceiver(long tenantId, ReceiverInfo info, TradeOrder order) {
+        if (info == null) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_RECEIVER_REQUIRED,
+                    Map.of("field", "receiver"));
+        }
+        return OrderReceiver.create(IdWorker.getId(), tenantId, order.getShopId(), order.getId(),
+                info.getReceiverName(), info.getReceiverPhone(), info.getCountry(), info.getState(),
+                info.getCity(), info.getDistrict(), info.getAddress(), info.getPostalCode());
     }
 
     private void assertSkuSellable(ProductSkuSnapshotRpcInfo snapshot, Long tenantId, Long shopId, Long skuId) {

@@ -19,6 +19,7 @@ import com.kemall.pay.payment.domain.model.PayOperation;
 import com.kemall.pay.payment.domain.model.Payment;
 import com.kemall.pay.payment.domain.model.Refund;
 import com.kemall.pay.payment.domain.model.RefundAttempt;
+import com.kemall.pay.payment.domain.model.RefundStatus;
 import com.kemall.pay.payment.domain.repository.IdempotencyRepository;
 import com.kemall.pay.payment.domain.repository.PaymentRepository;
 import com.kemall.pay.payment.domain.repository.RefundAttemptRepository;

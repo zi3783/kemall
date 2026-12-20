@@ -27,4 +27,7 @@ public class CreateOrderCommand {
 
     /** 是否强制创建订单组（/order-groups 端点） */
     private boolean forceGroup;
+
+    /** 收货地址快照（必填） */
+    private ReceiverInfo receiver;
 }

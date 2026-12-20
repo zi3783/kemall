@@ -99,3 +99,27 @@ ALTER TABLE order_payment_record
     ADD CONSTRAINT chk_payment_status
     CHECK (payment_status IN (0, 1, 2, 3, 4, 5, 6, 7, 8)),
     MODIFY COLUMN payment_status TINYINT NOT NULL DEFAULT 0 COMMENT '0待支付1支付中2成功3关闭4失败5退款中6部分退款7已退款8支付单创建中';
+
+-- 订单收货地址快照（下单固化，发货只读快照）
+CREATE TABLE IF NOT EXISTS order_receiver
+(
+    id             BIGINT       NOT NULL COMMENT '主键',
+    tenant_id      BIGINT       NOT NULL COMMENT '租户ID',
+    shop_id        BIGINT       NOT NULL COMMENT '店铺ID',
+    order_id       BIGINT       NOT NULL COMMENT '订单ID',
+    receiver_name  VARCHAR(100) NOT NULL COMMENT '收货人',
+    receiver_phone VARCHAR(32)  NOT NULL COMMENT '收货电话',
+    country        VARCHAR(64)  DEFAULT NULL COMMENT '国家/地区',
+    state          VARCHAR(100) DEFAULT NULL COMMENT '省/州',
+    city           VARCHAR(100) DEFAULT NULL COMMENT '城市',
+    district       VARCHAR(100) DEFAULT NULL COMMENT '区县',
+    address        VARCHAR(500) NOT NULL COMMENT '详细地址',
+    postal_code    VARCHAR(32)  DEFAULT NULL COMMENT '邮编',
+    created_at     DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    updated_at     DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    deleted        TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否1是',
+    PRIMARY KEY(id),
+    UNIQUE KEY uk_tenant_order (tenant_id, order_id),
+    KEY idx_tenant_shop_order (tenant_id, shop_id, order_id),
+    CONSTRAINT fk_order_receiver_order FOREIGN KEY(tenant_id, shop_id, order_id) REFERENCES trade_order(tenant_id, shop_id, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '订单收货地址快照';

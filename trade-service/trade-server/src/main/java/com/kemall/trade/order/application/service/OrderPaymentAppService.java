@@ -1,11 +1,19 @@
 package com.kemall.trade.order.application.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kemall.trade.order.domain.exception.OrderBusinessException;
 import com.kemall.trade.order.domain.exception.OrderErrorCode;
 import com.kemall.trade.order.domain.model.OrderPaymentRecord;
+import com.kemall.trade.order.domain.model.OrderReceiver;
 import com.kemall.trade.order.domain.model.PaymentRecordStatus;
 import com.kemall.trade.order.domain.model.TradeOrder;
+import com.kemall.trade.order.domain.model.TradeOrderItem;
+import com.kemall.trade.order.domain.repository.OrderReceiverRepository;
 import com.kemall.trade.order.domain.repository.OrderRepository;
+import com.kemall.trade.outbox.application.service.OutboxImmediateTrigger;
+import com.kemall.trade.outbox.domain.model.OutboxMessage;
+import com.kemall.trade.outbox.domain.repository.OutboxRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -14,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -32,6 +43,14 @@ public class OrderPaymentAppService {
     private static final int PAY_STATUS_CLOSED = 4;
 
     private final OrderRepository orderRepository;
+
+    private final OrderReceiverRepository orderReceiverRepository;
+
+    private final OutboxRepository outboxRepository;
+
+    private final OutboxImmediateTrigger outboxImmediateTrigger;
+
+    private final ObjectMapper objectMapper;
 
     /**
      * 支付单创建结果回写（幂等）。
@@ -97,8 +116,83 @@ public class OrderPaymentAppService {
         record.markSuccess(paidAmount, paidAt);
         order.markPaid(paidAmount);
         orderRepository.update(order);
-        log.info("[TRACE][PAYMENT] 订单入账 orderNo={} attemptNo={} paidAmount={} orderStatus={}",
+        // 与入账同一本地事务写 ORDER_PAID，履约服务消费后创建履约单（20→30 只发生一次，事件不重复）
+        appendOrderPaidOutbox(order, paidAmount, paidAt);
+        // 事务提交后立即投递；失败由 30 秒扫描兜底
+        outboxImmediateTrigger.trigger();
+        log.info("[TRADE][PAYMENT] 订单入账 orderNo={} attemptNo={} paidAmount={} orderStatus={}",
                 orderNo, paymentAttemptNo, paidAmount, order.getStatus());
+    }
+
+    /**
+     * 写订单已支付事件（含订单商品与收货地址快照，履约侧据此建单，不再反查 Trade）。
+     */
+    private void appendOrderPaidOutbox(TradeOrder order, long paidAmount, LocalDateTime paidAt) {
+        OrderReceiver receiver = orderReceiverRepository
+                .findByOrderId(order.getTenantId(), order.getId()).orElse(null);
+        if (receiver == null) {
+            // 历史订单可能没有快照：仍然发事件，履约侧按缺失地址处理（发货前需补录）
+            log.warn("[TRADE][PAYMENT] 订单缺少收货地址快照 orderNo={}", order.getOrderNo());
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("tenantId", order.getTenantId());
+        payload.put("shopId", order.getShopId());
+        payload.put("orderId", order.getId());
+        payload.put("orderNo", order.getOrderNo());
+        payload.put("userId", order.getUserId());
+        payload.put("currency", order.getCurrency());
+        payload.put("paidAmount", paidAmount);
+        payload.put("paidAtMillis", paidAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        payload.put("items", toItemPayloads(order.getItems()));
+        payload.put("receiver", toReceiverPayload(receiver));
+        outboxRepository.save(OutboxMessage.orderPaid(
+                OutboxMessage.orderPaidEventId(order.getOrderNo()),
+                order.getTenantId(), order.getShopId(), order.getId(), toJson(payload)));
+    }
+
+    private List<Map<String, Object>> toItemPayloads(List<TradeOrderItem> items) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (items == null) {
+            return result;
+        }
+        for (TradeOrderItem item : items) {
+            Map<String, Object> line = new LinkedHashMap<>();
+            line.put("orderItemId", item.getId());
+            line.put("spuId", item.getSpuId());
+            line.put("skuId", item.getSkuId());
+            line.put("spuName", item.getProductName());
+            line.put("skuName", item.getSkuName());
+            line.put("skuSpec", item.getSkuSpecJson());
+            line.put("quantity", item.getQuantity());
+            line.put("unitPrice", item.getUnitPrice());
+            result.add(line);
+        }
+        return result;
+    }
+
+    private Map<String, Object> toReceiverPayload(OrderReceiver receiver) {
+        if (receiver == null) {
+            return Map.of();
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("receiverName", receiver.getReceiverName());
+        data.put("receiverPhone", receiver.getReceiverPhone());
+        data.put("country", receiver.getCountry());
+        data.put("state", receiver.getState());
+        data.put("city", receiver.getCity());
+        data.put("district", receiver.getDistrict());
+        data.put("address", receiver.getAddress());
+        data.put("postalCode", receiver.getPostalCode());
+        return data;
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_RECEIVER_REQUIRED,
+                    Map.of("rule", "event serialize failed"));
+        }
     }
 
     /**

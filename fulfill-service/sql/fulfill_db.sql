@@ -16,19 +16,31 @@
 --   * All quantity counters are maintained transactionally by the application.
 --   * Aggregate quantity limits cannot be expressed with CHECK constraints;
 --     lock the corresponding fulfillment_order_item before shipping/receiving.
+--   * Recipient/address data lives in fulfillment_order_receiver only: it is
+--     snapshotted from the Trade ORDER_PAID payload at creation, then copied
+--     into shipment at ship time. Never read a user's current address later.
+--   * No table has a `deleted` column: MyBatis-Plus must DISABLE
+--     `logic-delete-field` for this service (same as pay-service).
+--   * outbox_message status dictionary is aligned with trace-service / pay-service:
+--     0 pending 1 dispatching 2 dispatched 3 retry-waiting 4 dead-letter,
+--     and `locked_until` acts as the dispatch lease for crash takeover.
+--   * logistics_track.provider_event_id stores the provider event ID when the
+--     carrier supplies one; otherwise it stores a canonical event fingerprint
+--     `FP:{sha256}` built from carrier_code + tracking_no + track_status + occurred_at,
+--     so the unique key still deduplicates events without a provider ID.
 -- ============================================================
 
-CREATE DATABASE IF NOT EXISTS `ecommerce_fulfillment` DEFAULT CHARACTER
-SET utf8mb4 DEFAULT COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS `fulfill_db` DEFAULT CHARACTER
+    SET utf8mb4 DEFAULT COLLATE utf8mb4_0900_ai_ci;
 
-USE `ecommerce_fulfillment`;
+USE `fulfill_db`;
 
 -- ------------------------------------------------------------
 -- 1. fulfillment_order
 -- One fulfillment task for one Trade shop-order.
 -- ------------------------------------------------------------
 CREATE TABLE `fulfillment_order`
-(
+    (
     `id` BIGINT NOT NULL COMMENT '履约单ID',
     `tenant_id` BIGINT NOT NULL COMMENT '租户ID',
     `shop_id` BIGINT NOT NULL COMMENT '店铺ID',
@@ -40,10 +52,15 @@ CREATE TABLE `fulfillment_order`
     `total_quantity` BIGINT NOT NULL DEFAULT 0 COMMENT '应履约总数量',
     `shipped_quantity` BIGINT NOT NULL DEFAULT 0 COMMENT '累计已发货数量',
     `received_quantity` BIGINT NOT NULL DEFAULT 0 COMMENT '累计已签收数量',
+    `cancelled_quantity` BIGINT NOT NULL DEFAULT 0 COMMENT '累计已取消履约数量',
     `started_at` DATETIME(3) DEFAULT NULL COMMENT '开始履约时间',
     `all_shipped_at` DATETIME(3) DEFAULT NULL COMMENT '全部发货时间',
     `completed_at` DATETIME(3) DEFAULT NULL COMMENT '全部签收完成时间',
-    `canceled_at` DATETIME(3) DEFAULT NULL COMMENT '取消时间',
+    `canceled_at` DATETIME(3) DEFAULT NULL COMMENT '全部取消时间',
+    `cancel_reason_type` TINYINT DEFAULT NULL COMMENT '取消原因类型：1订单取消 2退款成功 3商家取消 4平台取消 5系统取消',
+    `cancel_reason` VARCHAR(500) DEFAULT NULL COMMENT '取消原因说明',
+    `cancelled_by_type` TINYINT DEFAULT NULL COMMENT '取消操作人类型：1消费者 2店铺成员 3平台运营 4系统',
+    `cancelled_by` BIGINT DEFAULT NULL COMMENT '取消操作人ID；系统操作可为空',
     `version` INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
     `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
@@ -56,15 +73,15 @@ CREATE TABLE `fulfillment_order`
     KEY `idx_tenant_order_no`(`tenant_id`, `order_no`),
     KEY `idx_tenant_user_created`(`tenant_id`, `user_id`, `created_at`),
     CONSTRAINT `chk_fulfillment_order_status` CHECK (`status` IN (10, 20, 30, 40, 50, 60, 70)),
-    CONSTRAINT `chk_fulfillment_order_quantities` CHECK (`total_quantity` >= 0 AND `shipped_quantity` >= 0 AND `received_quantity` >= 0 AND `shipped_quantity` <= `total_quantity` AND `received_quantity` <= `shipped_quantity`)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '履约单主表';
+    CONSTRAINT `chk_fulfillment_order_quantities` CHECK (`total_quantity` >= 0 AND `shipped_quantity` >= 0 AND `received_quantity` >= 0 AND `cancelled_quantity` >= 0 AND `shipped_quantity` + `cancelled_quantity` <= `total_quantity` AND `received_quantity` <= `shipped_quantity`)
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '履约单主表';
 
 -- ------------------------------------------------------------
 -- 2. fulfillment_order_item
 -- Fulfillment-side snapshot and progress for each Trade order item.
 -- ------------------------------------------------------------
 CREATE TABLE `fulfillment_order_item`
-(
+    (
     `id` BIGINT NOT NULL COMMENT '履约商品明细ID',
     `tenant_id` BIGINT NOT NULL COMMENT '租户ID',
     `shop_id` BIGINT NOT NULL COMMENT '店铺ID',
@@ -79,6 +96,7 @@ CREATE TABLE `fulfillment_order_item`
     `required_quantity` BIGINT NOT NULL COMMENT '应履约数量',
     `shipped_quantity` BIGINT NOT NULL DEFAULT 0 COMMENT '已发货数量',
     `received_quantity` BIGINT NOT NULL DEFAULT 0 COMMENT '已签收数量',
+    `cancelled_quantity` BIGINT NOT NULL DEFAULT 0 COMMENT '已取消履约数量',
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
     PRIMARY KEY(`id`),
@@ -87,15 +105,44 @@ CREATE TABLE `fulfillment_order_item`
     KEY `idx_tenant_order_item`(`tenant_id`, `order_id`, `order_item_id`),
     KEY `idx_tenant_sku`(`tenant_id`, `sku_id`),
     CONSTRAINT `fk_foi_fulfillment_order` FOREIGN KEY(`tenant_id`, `shop_id`, `fulfillment_order_id`) REFERENCES `fulfillment_order`(`tenant_id`, `shop_id`, `id`),
-    CONSTRAINT `chk_fulfillment_order_item_quantities` CHECK (`required_quantity` > 0 AND `shipped_quantity` >= 0 AND `received_quantity` >= 0 AND `shipped_quantity` <= `required_quantity` AND `received_quantity` <= `shipped_quantity`)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '履约商品明细表';
+    CONSTRAINT `chk_fulfillment_order_item_quantities` CHECK (`required_quantity` > 0 AND `shipped_quantity` >= 0 AND `received_quantity` >= 0 AND `cancelled_quantity` >= 0 AND `shipped_quantity` + `cancelled_quantity` <= `required_quantity` AND `received_quantity` <= `shipped_quantity`)
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '履约商品明细表';
 
 -- ------------------------------------------------------------
--- 3. shipment
+-- 3. fulfillment_order_receiver
+-- Immutable recipient / address snapshot of one fulfillment order.
+-- Written once at creation from the Trade ORDER_PAID payload; shipment
+-- copies it at ship time. No user-facing address table is read here.
+-- ------------------------------------------------------------
+CREATE TABLE `fulfillment_order_receiver`
+    (
+    `id` BIGINT NOT NULL COMMENT '主键',
+    `tenant_id` BIGINT NOT NULL COMMENT '租户ID',
+    `shop_id` BIGINT NOT NULL COMMENT '店铺ID',
+    `fulfillment_order_id` BIGINT NOT NULL COMMENT '履约单ID',
+    `order_id` BIGINT NOT NULL COMMENT 'Trade订单ID',
+    `receiver_name` VARCHAR(100) NOT NULL COMMENT '收货人快照',
+    `receiver_phone` VARCHAR(32) NOT NULL COMMENT '收货电话快照',
+    `country` VARCHAR(64) DEFAULT NULL COMMENT '国家/地区',
+    `state` VARCHAR(100) DEFAULT NULL COMMENT '省/州',
+    `city` VARCHAR(100) DEFAULT NULL COMMENT '城市',
+    `district` VARCHAR(100) DEFAULT NULL COMMENT '区县',
+    `address` VARCHAR(500) NOT NULL COMMENT '详细地址快照',
+    `postal_code` VARCHAR(32) DEFAULT NULL COMMENT '邮编',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    PRIMARY KEY(`id`),
+    UNIQUE KEY `uk_tenant_fulfillment_order`(`tenant_id`, `fulfillment_order_id`),
+    KEY `idx_tenant_shop_fulfillment_order`(`tenant_id`, `shop_id`, `fulfillment_order_id`),
+    CONSTRAINT `fk_fo_receiver_fulfillment_order` FOREIGN KEY(`tenant_id`, `shop_id`, `fulfillment_order_id`) REFERENCES `fulfillment_order`(`tenant_id`, `shop_id`, `id`)
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '履约单收货地址快照';
+
+-- ------------------------------------------------------------
+-- 4. shipment
 -- One physical parcel / shipment. V1: one tracking number per shipment.
 -- ------------------------------------------------------------
 CREATE TABLE `shipment`
-(
+    (
     `id` BIGINT NOT NULL COMMENT '发货单ID',
     `tenant_id` BIGINT NOT NULL COMMENT '租户ID',
     `shop_id` BIGINT NOT NULL COMMENT '店铺ID',
@@ -117,7 +164,9 @@ CREATE TABLE `shipment`
     `receiver_address` VARCHAR(500) NOT NULL COMMENT '收件详细地址快照',
     `receiver_postal_code` VARCHAR(32) DEFAULT NULL COMMENT '邮编',
     `shipped_at` DATETIME(3) DEFAULT NULL COMMENT '实际发货时间',
-    `signed_at` DATETIME(3) DEFAULT NULL COMMENT '签收时间',
+    `signed_at` DATETIME(3) DEFAULT NULL COMMENT '物流或业务确认签收时间',
+    `signed_source` TINYINT DEFAULT NULL COMMENT '签收来源：1物流回调 2店铺 3消费者 4系统',
+    `signed_by` BIGINT DEFAULT NULL COMMENT '签收操作人ID；物流回调或系统操作可为空',
     `canceled_at` DATETIME(3) DEFAULT NULL COMMENT '取消时间',
     `remark` VARCHAR(500) DEFAULT NULL COMMENT '备注',
     `version` INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
@@ -127,20 +176,21 @@ CREATE TABLE `shipment`
     UNIQUE KEY `uk_tenant_shipment_no`(`tenant_id`, `shipment_no`),
     UNIQUE KEY `uk_tenant_shop_fulfillment_shipment`(`tenant_id`, `shop_id`, `fulfillment_order_id`, `id`),
     UNIQUE KEY `uk_tenant_carrier_tracking`(`tenant_id`, `carrier_code`, `tracking_no`),
+    KEY `idx_tenant_shop_id`(`tenant_id`, `shop_id`, `id`),
     KEY `idx_tenant_shop_status_created`(`tenant_id`, `shop_id`, `status`, `created_at`),
     KEY `idx_fulfillment_order`(`tenant_id`, `shop_id`, `fulfillment_order_id`),
     KEY `idx_tenant_tracking_no`(`tenant_id`, `tracking_no`),
     CONSTRAINT `fk_shipment_fulfillment_order` FOREIGN KEY(`tenant_id`, `shop_id`, `fulfillment_order_id`) REFERENCES `fulfillment_order`(`tenant_id`, `shop_id`, `id`),
     CONSTRAINT `chk_shipment_status` CHECK (`status` IN (10, 20, 30, 40, 50, 60, 70, 80)),
     CONSTRAINT `chk_shipment_tracking_fields` CHECK ((`carrier_code` IS NULL AND `tracking_no` IS NULL) OR (`carrier_code` IS NOT NULL AND `tracking_no` IS NOT NULL))
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '发货单/包裹主表';
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '发货单/包裹主表';
 
 -- ------------------------------------------------------------
--- 4. shipment_item
+-- 5. shipment_item
 -- Items and quantities physically included in a shipment.
 -- ------------------------------------------------------------
 CREATE TABLE `shipment_item`
-(
+    (
     `id` BIGINT NOT NULL COMMENT '发货商品明细ID',
     `tenant_id` BIGINT NOT NULL COMMENT '租户ID',
     `shop_id` BIGINT NOT NULL COMMENT '店铺ID',
@@ -161,22 +211,22 @@ CREATE TABLE `shipment_item`
     CONSTRAINT `fk_shipment_item_shipment` FOREIGN KEY(`tenant_id`, `shop_id`, `fulfillment_order_id`, `shipment_id`) REFERENCES `shipment`(`tenant_id`, `shop_id`, `fulfillment_order_id`, `id`),
     CONSTRAINT `fk_shipment_item_fulfillment_item` FOREIGN KEY(`tenant_id`, `shop_id`, `fulfillment_order_id`, `fulfillment_order_item_id`) REFERENCES `fulfillment_order_item`(`tenant_id`, `shop_id`, `fulfillment_order_id`, `id`),
     CONSTRAINT `chk_shipment_item_quantity` CHECK (`quantity` > 0)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '发货商品明细表';
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '发货商品明细表';
 
 -- ------------------------------------------------------------
--- 5. logistics_track
+-- 6. logistics_track
 -- Provider callbacks / manually synchronized logistics events.
 -- provider_event_id is nullable because not every carrier provides one.
 -- ------------------------------------------------------------
 CREATE TABLE `logistics_track`
-(
+    (
     `id` BIGINT NOT NULL COMMENT '物流轨迹ID',
     `tenant_id` BIGINT NOT NULL COMMENT '租户ID',
     `shop_id` BIGINT NOT NULL COMMENT '店铺ID',
     `shipment_id` BIGINT NOT NULL COMMENT '发货单ID',
     `carrier_code` VARCHAR(64) NOT NULL COMMENT '物流公司编码',
     `tracking_no` VARCHAR(128) NOT NULL COMMENT '物流单号',
-    `provider_event_id` VARCHAR(128) DEFAULT NULL COMMENT '物流服务商事件ID',
+    `provider_event_id` VARCHAR(128) DEFAULT NULL COMMENT '物流服务商事件ID；服务商未提供时存事件指纹 FP:{sha256}（carrier_code+tracking_no+track_status+occurred_at）',
     `track_status` VARCHAR(64) NOT NULL COMMENT '物流节点状态编码',
     `track_description` VARCHAR(1000) NOT NULL COMMENT '物流节点描述',
     `location` VARCHAR(500) DEFAULT NULL COMMENT '物流节点位置',
@@ -191,14 +241,14 @@ CREATE TABLE `logistics_track`
     KEY `idx_tracking_no_received`(`tenant_id`, `carrier_code`, `tracking_no`, `received_at`),
     CONSTRAINT `fk_logistics_track_shipment` FOREIGN KEY(`tenant_id`, `shop_id`, `shipment_id`) REFERENCES `shipment`(`tenant_id`, `shop_id`, `id`),
     CONSTRAINT `chk_logistics_track_source` CHECK (`source_type` IN (1, 2, 3))
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '物流轨迹表';
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '物流轨迹表';
 
 -- ------------------------------------------------------------
--- 6. shipment_operation
+-- 7. shipment_operation
 -- Idempotency and audit record for shipment commands.
 -- ------------------------------------------------------------
 CREATE TABLE `shipment_operation`
-(
+    (
     `id` BIGINT NOT NULL COMMENT '发货操作ID',
     `tenant_id` BIGINT NOT NULL COMMENT '租户ID',
     `shop_id` BIGINT NOT NULL COMMENT '店铺ID',
@@ -221,14 +271,14 @@ CREATE TABLE `shipment_operation`
     CONSTRAINT `fk_shipment_operation_shipment` FOREIGN KEY(`tenant_id`, `shop_id`, `fulfillment_order_id`, `shipment_id`) REFERENCES `shipment`(`tenant_id`, `shop_id`, `fulfillment_order_id`, `id`),
     CONSTRAINT `chk_shipment_operation_type` CHECK (`operation_type` IN (1, 2, 3, 4)),
     CONSTRAINT `chk_shipment_operation_status` CHECK (`status` IN (1, 2, 3))
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '发货操作幂等记录表';
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '发货操作幂等记录表';
 
 -- ------------------------------------------------------------
--- 7. outbox_message
+-- 8. outbox_message
 -- Transactional outbox for reliable event publication.
 -- ------------------------------------------------------------
 CREATE TABLE `outbox_message`
-(
+    (
     `id` BIGINT NOT NULL COMMENT '主键',
     `tenant_id` BIGINT NOT NULL COMMENT '租户ID',
     `event_id` VARCHAR(64) NOT NULL COMMENT '全局事件ID',
@@ -237,10 +287,12 @@ CREATE TABLE `outbox_message`
     `aggregate_no` VARCHAR(64) NOT NULL COMMENT '聚合根业务编号',
     `shop_id` BIGINT NOT NULL COMMENT '店铺ID',
     `event_type` VARCHAR(64) NOT NULL COMMENT '事件类型',
+    `event_version` INT NOT NULL DEFAULT 1 COMMENT '事件结构版本',
     `payload` JSON NOT NULL COMMENT '事件内容',
-    `status` TINYINT NOT NULL DEFAULT 0 COMMENT '状态：0待发布 1已发布 2发布失败待重试',
+    `status` TINYINT NOT NULL DEFAULT 0 COMMENT '状态：0待发送 1发送中 2已发送 3发送失败待重试 4死信',
     `retry_count` INT NOT NULL DEFAULT 0 COMMENT '已重试次数',
     `next_retry_at` DATETIME(3) DEFAULT NULL COMMENT '下次重试时间',
+    `locked_until` DATETIME(3) DEFAULT NULL COMMENT '投递抢占租约到期时间（崩溃接管）',
     `published_at` DATETIME(3) DEFAULT NULL COMMENT '发布时间',
     `last_error` VARCHAR(1000) DEFAULT NULL COMMENT '最近一次错误',
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
@@ -250,40 +302,76 @@ CREATE TABLE `outbox_message`
     KEY `idx_outbox_publish`(`status`, `next_retry_at`, `created_at`),
     KEY `idx_outbox_aggregate`(`tenant_id`, `aggregate_type`, `aggregate_id`, `created_at`),
     CONSTRAINT `chk_outbox_aggregate_type` CHECK (`aggregate_type` IN ('FULFILLMENT_ORDER', 'SHIPMENT')),
-    CONSTRAINT `chk_outbox_status` CHECK (`status` IN (0, 1, 2)),
+    CONSTRAINT `chk_outbox_status` CHECK (`status` IN (0, 1, 2, 3, 4)),
     CONSTRAINT `chk_outbox_retry_count` CHECK (`retry_count` >= 0)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '事务消息发件箱';
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '事务消息发件箱';
 
 -- ============================================================
 -- Application transaction requirements (not expressible by DDL):
 --
 -- 1. Create fulfillment:
---    Consume Trade ORDER_PAID idempotently. In one local transaction,
---    insert fulfillment_order + fulfillment_order_item + consume record
---    (the consume record may live in a shared MQ inbox table if the project
---    already has one). Enforce UNIQUE(tenant_id, order_id).
+--    Consume Trade ORDER_PAID idempotently (no inbox table: idempotency is
+--    guaranteed by UNIQUE(tenant_id, order_id) plus the consumer's own
+--    idempotent status machine, same as trace-service / pay-service).
+--    In one local transaction: insert fulfillment_order + fulfillment_order_item
+--    and the outbox event. Enforce UNIQUE(tenant_id, order_id).
+--    The ORDER_PAID event payload must contain the immutable recipient/address
+--    snapshot needed for shipment; alternatively, obtain that snapshot through
+--    an explicit Trade contract. Do not query a user's current default address
+--    during later shipment.
 --
 -- 2. Ship:
 --    Lock fulfillment_order, then target fulfillment_order_item rows in
 --    ascending ID order. Validate each requested quantity against
---    required_quantity - shipped_quantity. Insert shipment and shipment_item,
---    update item/order shipped counters, insert shipment_operation and
---    outbox event in the same transaction.
+--    required_quantity - shipped_quantity - cancelled_quantity. Insert
+--    shipment and shipment_item, update item/order shipped counters, insert
+--    shipment_operation and outbox event in the same transaction.
 --
--- 3. Receive/sign:
+-- 3. Cancel unshipped quantity:
+--    Only confirmed Trade cancellation/refund business events may cancel
+--    unshipped quantities. Lock fulfillment_order then affected items;
+--    cancelled_quantity must never exceed required_quantity-shipped_quantity.
+--    Never reduce historical shipped_quantity for an already shipped parcel.
+--
+-- 4. Receive/sign:
 --    Lock shipment, fulfillment_order, and affected fulfillment_order_item
 --    rows in a stable order. Apply signed quantities once, update counters,
---    statuses, and outbox in one transaction.
+--    statuses, and outbox in one transaction. A shipment-level signed event
+--    must not imply the entire fulfillment order is completed unless all
+--    non-cancelled required quantities have been received.
 --
--- 4. Logistics callback:
+-- 5. Logistics callback:
 --    Verify provider signature before persistence. Deduplicate by provider
 --    event ID where available. If unavailable, use a provider-specific
 --    canonical event fingerprint; do not assume every provider event has
 --    a globally unique ID.
 --
--- 5. Outbox:
+-- 6. Outbox:
 --    Publish at least once. Consumers must be idempotent. Do not mark an
---    event published before the broker confirms publication.
+--    event dispatched (status=2) before the broker confirms publication.
+--    Dispatch claims the row with an atomic conditional UPDATE
+--    (0/3 -> 1, or lease-expired 1) and sets locked_until = NOW + 2 minutes;
+--    a crashed instance's dispatching rows are taken over after the lease
+--    expires. Failures move to 3 with exponential backoff, and to 4
+--    (dead letter) after 10 attempts.
 --
--- 6. No foreign keys to Trade / Product / Inventory / Pay databases.
+-- 7. No foreign keys to Trade / Product / Inventory / Pay databases.
 -- ============================================================
+
+
+-- Quantity semantics:
+--   fulfillment_order.total_quantity / fulfillment_order_item.required_quantity
+--     = original quantity accepted for fulfillment.
+--   shipped_quantity = quantity handed to carrier; never decremented.
+--   received_quantity = quantity confirmed received; never exceeds shipped.
+--   cancelled_quantity = quantity cancelled before shipment.
+--   pending_quantity = required_quantity - shipped_quantity - cancelled_quantity.
+--   A shipment can contain only pending quantities.
+--
+-- Integration contract:
+--   Trade owns order/refund decisions. Fulfill consumes confirmed business
+--   events (e.g. ORDER_PAID, FULFILLMENT_CANCEL_REQUESTED or an agreed
+--   REFUND_SUCCEEDED-derived event); it does not read Trade/Pay tables.
+--   Fulfill publishes shipment/fulfillment events through its own outbox.
+--   Trade maps those events to its own fulfillment_status values; the two
+--   services' numeric status codes must never be copied directly.

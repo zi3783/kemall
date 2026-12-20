@@ -13,6 +13,7 @@ public final class ErrorCodeSegment {
     public static final int CART = 43000;
     public static final int INVENTORY = 44000;
     public static final int PAY = 50000;
+    public static final int FULFILL = 47000;
     public static final int MARKETING = 60000;
 
     private ErrorCodeSegment() {
