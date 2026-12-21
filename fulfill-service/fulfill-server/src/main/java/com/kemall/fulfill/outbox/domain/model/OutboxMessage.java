@@ -29,6 +29,9 @@ public class OutboxMessage {
     /** 事件类型：履约单已发货（包裹带运单号创建，交易服务据此推进履约进度） */
     public static final String EVENT_FULFILLMENT_SHIPPED = "FULFILLMENT_SHIPPED";
 
+    /** 事件类型：履约单已完成（全部应履约数量已签收） */
+    public static final String EVENT_FULFILLMENT_COMPLETED = "FULFILLMENT_COMPLETED";
+
     /** 聚合类型：履约单 */
     public static final String AGGREGATE_FULFILLMENT_ORDER = "FULFILLMENT_ORDER";
 
@@ -43,6 +46,9 @@ public class OutboxMessage {
 
     /** 事件 ID 前缀：履约单已发货 */
     public static final String EVENT_ID_PREFIX_FULFILLMENT_SHIPPED = "FULFILLMENT-SHIPPED:";
+
+    /** 事件 ID 前缀：履约单已完成 */
+    public static final String EVENT_ID_PREFIX_FULFILLMENT_COMPLETED = "FULFILLMENT-COMPLETED:";
 
     private Long id;
 
@@ -160,5 +166,31 @@ public class OutboxMessage {
 
     public static String fulfillmentShippedEventId(String fulfillmentNo, String shipmentNo) {
         return EVENT_ID_PREFIX_FULFILLMENT_SHIPPED + fulfillmentNo + ":" + shipmentNo;
+    }
+
+    /**
+     * 履约单已完成事件（按履约单唯一：一张履约单只会完成一次）。
+     */
+    public static OutboxMessage fulfillmentCompleted(String eventId, Long tenantId, Long shopId,
+                                                     Long fulfillmentOrderId, String fulfillmentNo,
+                                                     String payload) {
+        return OutboxMessage.builder()
+                .eventId(eventId)
+                .tenantId(tenantId)
+                .shopId(shopId)
+                .aggregateType(AGGREGATE_FULFILLMENT_ORDER)
+                .aggregateId(fulfillmentOrderId)
+                .aggregateNo(fulfillmentNo)
+                .eventType(EVENT_FULFILLMENT_COMPLETED)
+                .eventVersion(1)
+                .payload(payload)
+                .status(OutboxStatus.PENDING)
+                .retryCount(0)
+                .nextRetryAt(LocalDateTime.now())
+                .build();
+    }
+
+    public static String fulfillmentCompletedEventId(String fulfillmentNo) {
+        return EVENT_ID_PREFIX_FULFILLMENT_COMPLETED + fulfillmentNo;
     }
 }

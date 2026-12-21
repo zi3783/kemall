@@ -8,8 +8,9 @@ import lombok.NoArgsConstructor;
 /**
  * 履约商品明细（fulfillment_order_item）：交易订单明细在履约侧的不可变快照与履约进度。
  *
- * <p>数量语义：required = 应履约数量，shipped = 已交给物流（只增不减），
- * received = 已签收，cancelled = 发货前取消；待发数量 = required - shipped - cancelled。</p>
+ * <p>数量语义：required = 应履约数量，shipped = 已确认交给物流（只增不减），
+ * received = 已签收，cancelled = 发货前取消，reserved = 已分配给 20 待发货包裹（未确认发货）。
+ * 待发数量 = required - shipped - cancelled；可分配数量 = 待发数量 - reserved。</p>
  */
 @Data
 @Builder
@@ -52,6 +53,11 @@ public class FulfillmentOrderItem {
     private Long cancelledQuantity;
 
     /**
+     * 已分配给 20 待发货包裹的数量（派生值，不落库：按 shipment_item 汇总）。
+     */
+    private Long reservedQuantity;
+
+    /**
      * 新建明细：发货/签收/取消计数归零。
      */
     public static FulfillmentOrderItem create(Long id, Long tenantId, Long shopId, Long fulfillmentOrderId,
@@ -76,12 +82,20 @@ public class FulfillmentOrderItem {
     }
 
     /**
-     * 待发货数量 = 应履约 - 已发货 - 已取消。
+     * 待发货数量 = 应履约 - 已发货 - 已取消（含已分配给待发货包裹但尚未确认发货的数量）。
      */
     public long pendingQuantity() {
         long required = requiredQuantity == null ? 0L : requiredQuantity;
         long shipped = shippedQuantity == null ? 0L : shippedQuantity;
         long cancelled = cancelledQuantity == null ? 0L : cancelledQuantity;
         return required - shipped - cancelled;
+    }
+
+    /**
+     * 可分配数量 = 待发货数量 - 已分配给 20 待发货包裹的数量。
+     */
+    public long availableQuantity() {
+        long reserved = reservedQuantity == null ? 0L : reservedQuantity;
+        return Math.max(0L, pendingQuantity() - reserved);
     }
 }

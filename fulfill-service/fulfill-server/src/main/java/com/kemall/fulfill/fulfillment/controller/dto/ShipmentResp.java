@@ -27,6 +27,11 @@ public class ShipmentResp {
 
     private LocalDateTime shippedAt;
 
+    private LocalDateTime signedAt;
+
+    /** 签收来源：1物流回调 2店铺 3消费者 4系统 */
+    private Integer signedSource;
+
     private Long totalQuantity;
 
     private List<ShipmentItemResp> items;
@@ -39,6 +44,8 @@ public class ShipmentResp {
                 .carrierName(shipment.getCarrierName())
                 .trackingNo(shipment.getTrackingNo())
                 .shippedAt(shipment.getShippedAt())
+                .signedAt(shipment.getSignedAt())
+                .signedSource(shipment.getSignedSource())
                 .totalQuantity(shipment.totalQuantity())
                 .items(shipment.getItems() == null ? List.of()
                         : shipment.getItems().stream().map(ShipmentItemResp::from).toList())

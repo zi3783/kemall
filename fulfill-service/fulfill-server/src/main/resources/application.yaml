@@ -68,6 +68,8 @@ kemall:
       - /swagger-ui.html
       - /favicon.ico
       - /error
+      # 物流服务商回调：不带用户令牌，走 X-Logistics-Signature HMAC 验签
+      - /v1/fulfill/logistics/callback
     jwt:
       # 与 IAM、网关共用同一 Base64 密钥
       secret: mK3vT9xQ2pL7wR5nY8cJ4hF6bD1sA0zGqW2eU7iO9rPk
@@ -87,6 +89,13 @@ fulfill:
     batch-size: 100
     # 事务提交后立即投递 outbox（消除 30 秒轮询延迟）；false 则退回纯定时扫描兜底
     immediate-dispatch-enabled: true
+  logistics:
+    provider:
+      stub:
+        # 桩服务商：不发外网请求，按发货时间生成确定性轨迹节点，便于联调主动同步
+        enabled: true
+        # 回调验签密钥：X-Logistics-Signature = hex(HMAC-SHA256(rawBody, callback-secret))
+        callback-secret: kemall-fulfill-stub-secret
 
 # 接口文档（仅开发期，生产包已剔除依赖）
 knife4j:

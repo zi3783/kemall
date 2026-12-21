@@ -59,4 +59,54 @@ public interface ShipmentMapper extends BaseMapper<ShipmentPO> {
     long countByCarrierTracking(@Param("tenantId") long tenantId,
                                 @Param("carrierCode") String carrierCode,
                                 @Param("trackingNo") String trackingNo);
+
+    /**
+     * 店铺端按发货单号查询（tenant + shop 双隔离）。
+     */
+    @Select("""
+            SELECT * FROM shipment
+            WHERE tenant_id = #{tenantId} AND shop_id = #{shopId} AND shipment_no = #{shipmentNo}
+            LIMIT 1
+            """)
+    ShipmentPO selectByShipmentNo(@Param("tenantId") long tenantId,
+                                  @Param("shopId") long shopId,
+                                  @Param("shipmentNo") String shipmentNo);
+
+    /**
+     * 店铺端按发货单号加行锁查询（确认发货 / 签收 / 轨迹写入串行化）。
+     */
+    @Select("""
+            SELECT * FROM shipment
+            WHERE tenant_id = #{tenantId} AND shop_id = #{shopId} AND shipment_no = #{shipmentNo}
+            LIMIT 1
+            FOR UPDATE
+            """)
+    ShipmentPO selectByShipmentNoForUpdate(@Param("tenantId") long tenantId,
+                                           @Param("shopId") long shopId,
+                                           @Param("shipmentNo") String shipmentNo);
+
+    /**
+     * 按主键加行锁（物流回调已定位到租户/店铺后的统一加锁入口）。
+     */
+    @Select("""
+            SELECT * FROM shipment
+            WHERE tenant_id = #{tenantId} AND shop_id = #{shopId} AND id = #{shipmentId}
+            LIMIT 1
+            FOR UPDATE
+            """)
+    ShipmentPO selectByIdForUpdate(@Param("tenantId") long tenantId,
+                                   @Param("shopId") long shopId,
+                                   @Param("shipmentId") long shipmentId);
+
+    /**
+     * 按承运商 + 运单号定位包裹（物流回调不带租户，运单号在租户内唯一）。
+     */
+    @Select("""
+            SELECT * FROM shipment
+            WHERE carrier_code = #{carrierCode} AND tracking_no = #{trackingNo}
+            ORDER BY id ASC
+            LIMIT 1
+            """)
+    ShipmentPO selectByCarrierTracking(@Param("carrierCode") String carrierCode,
+                                       @Param("trackingNo") String trackingNo);
 }

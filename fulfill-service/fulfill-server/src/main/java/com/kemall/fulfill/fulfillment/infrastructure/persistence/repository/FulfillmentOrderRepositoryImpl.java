@@ -118,6 +118,12 @@ public class FulfillmentOrderRepositoryImpl implements FulfillmentOrderRepositor
     }
 
     @Override
+    public Optional<FulfillmentOrder> findByIdForUpdate(long tenantId, long shopId, long id) {
+        return Optional.ofNullable(orderMapper.selectByIdForUpdate(tenantId, shopId, id))
+                .map(po -> assemble(tenantId, List.of(po)).get(0));
+    }
+
+    @Override
     public PageSlice pageByShop(long tenantId, long shopId, Integer status, long page, long size) {
         var wrapper = Wrappers.<FulfillmentOrderPO>lambdaQuery()
                 .eq(FulfillmentOrderPO::getTenantId, tenantId)

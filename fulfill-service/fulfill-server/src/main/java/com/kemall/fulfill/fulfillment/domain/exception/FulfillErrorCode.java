@@ -23,6 +23,8 @@ public enum FulfillErrorCode implements ErrorCode {
 
     SHIPMENT_NOT_FOUND(47017, "发货单不存在", 404),
 
+    SHIPMENT_STATUS_INVALID(47018, "包裹当前状态不允许该操作", 409),
+
     SHIPMENT_ITEM_INVALID(47021, "发货商品明细不合法", 400),
 
     SHIPMENT_QUANTITY_EXCEEDED(47022, "发货数量超出待发货数量", 409),
@@ -36,6 +38,14 @@ public enum FulfillErrorCode implements ErrorCode {
     SHIPMENT_IDEMPOTENCY_CONFLICT(47026, "幂等键重复但请求参数不一致", 409),
 
     SHIPMENT_OPERATION_IN_PROGRESS(47027, "相同幂等键的请求正在处理中，请稍后重试", 409),
+
+    LOGISTICS_PAYLOAD_INVALID(47032, "物流轨迹载荷不合法", 400),
+
+    LOGISTICS_SIGNATURE_INVALID(47033, "物流回调验签失败", 401),
+
+    LOGISTICS_PROVIDER_UNAVAILABLE(47034, "物流服务商调用失败，请稍后重试", 502),
+
+    RECEIVE_STATUS_INVALID(47041, "包裹或履约单当前状态不允许签收", 409),
     ;
 
     private final Integer code;

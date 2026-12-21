@@ -52,4 +52,17 @@ public interface FulfillmentOrderMapper extends BaseMapper<FulfillmentOrderPO> {
     FulfillmentOrderPO selectByFulfillmentNoForUpdate(@Param("tenantId") long tenantId,
                                                       @Param("shopId") long shopId,
                                                       @Param("fulfillmentNo") String fulfillmentNo);
+
+    /**
+     * 按主键加行锁（物流回调用包裹上的履约单 ID 定位后加锁，保持「履约单 → 包裹」加锁顺序）。
+     */
+    @Select("""
+            SELECT * FROM fulfillment_order
+            WHERE tenant_id = #{tenantId} AND shop_id = #{shopId} AND id = #{id}
+            LIMIT 1
+            FOR UPDATE
+            """)
+    FulfillmentOrderPO selectByIdForUpdate(@Param("tenantId") long tenantId,
+                                           @Param("shopId") long shopId,
+                                           @Param("id") long id);
 }

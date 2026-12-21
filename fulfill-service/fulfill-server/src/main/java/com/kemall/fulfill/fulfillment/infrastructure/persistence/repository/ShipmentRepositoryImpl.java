@@ -3,6 +3,8 @@ package com.kemall.fulfill.fulfillment.infrastructure.persistence.repository;
 import com.kemall.fulfill.fulfillment.domain.model.Shipment;
 import com.kemall.fulfill.fulfillment.domain.model.ShipmentItem;
 import com.kemall.fulfill.fulfillment.domain.model.ShipmentStatus;
+import com.kemall.fulfill.fulfillment.domain.exception.FulfillBusinessException;
+import com.kemall.fulfill.fulfillment.domain.exception.FulfillErrorCode;
 import com.kemall.fulfill.fulfillment.domain.repository.ShipmentRepository;
 import com.kemall.fulfill.fulfillment.infrastructure.persistence.entity.ShipmentItemPO;
 import com.kemall.fulfill.fulfillment.infrastructure.persistence.entity.ShipmentPO;
@@ -61,11 +63,56 @@ public class ShipmentRepositoryImpl implements ShipmentRepository {
     }
 
     @Override
+    public Map<Long, Long> reservedQuantities(long tenantId, long shopId, long fulfillmentOrderId) {
+        return shipmentItemMapper.selectPendingByFulfillmentOrderId(tenantId, shopId, fulfillmentOrderId)
+                .stream()
+                .collect(Collectors.groupingBy(ShipmentItemPO::getFulfillmentOrderItemId,
+                        Collectors.summingLong(item -> item.getQuantity() == null ? 0L : item.getQuantity())));
+    }
+
+    @Override
     public boolean existsByCarrierTracking(long tenantId, String carrierCode, String trackingNo) {
         if (carrierCode == null || trackingNo == null) {
             return false;
         }
         return shipmentMapper.countByCarrierTracking(tenantId, carrierCode, trackingNo) > 0;
+    }
+
+    @Override
+    public Optional<Shipment> findByShipmentNo(long tenantId, long shopId, String shipmentNo) {
+        return Optional.ofNullable(shipmentMapper.selectByShipmentNo(tenantId, shopId, shipmentNo))
+                .map(po -> assemble(tenantId, List.of(po)).get(0));
+    }
+
+    @Override
+    public Optional<Shipment> findByShipmentNoForUpdate(long tenantId, long shopId, String shipmentNo) {
+        return Optional.ofNullable(shipmentMapper.selectByShipmentNoForUpdate(tenantId, shopId, shipmentNo))
+                .map(po -> assemble(tenantId, List.of(po)).get(0));
+    }
+
+    @Override
+    public Optional<Shipment> findByIdForUpdate(long tenantId, long shopId, long shipmentId) {
+        return Optional.ofNullable(shipmentMapper.selectByIdForUpdate(tenantId, shopId, shipmentId))
+                .map(po -> assemble(tenantId, List.of(po)).get(0));
+    }
+
+    @Override
+    public Optional<Shipment> findByCarrierTracking(String carrierCode, String trackingNo) {
+        if (carrierCode == null || trackingNo == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(shipmentMapper.selectByCarrierTracking(carrierCode, trackingNo))
+                .map(po -> assemble(po.getTenantId(), List.of(po)).get(0));
+    }
+
+    @Override
+    public void update(Shipment shipment) {
+        // @Version 乐观锁：updateById 自动追加 version 条件并递增
+        int rows = shipmentMapper.updateById(toPO(shipment));
+        if (rows == 0) {
+            throw new FulfillBusinessException(FulfillErrorCode.SHIPMENT_CONCURRENT_MODIFIED,
+                    Map.of("shipmentNo", String.valueOf(shipment.getShipmentNo())));
+        }
     }
 
     private List<Shipment> assemble(long tenantId, List<ShipmentPO> pos) {

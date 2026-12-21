@@ -19,9 +19,6 @@ import com.kemall.fulfill.fulfillment.domain.model.ShipmentStatus;
 import com.kemall.fulfill.fulfillment.domain.repository.FulfillmentOrderRepository;
 import com.kemall.fulfill.fulfillment.domain.repository.ShipmentOperationRepository;
 import com.kemall.fulfill.fulfillment.domain.repository.ShipmentRepository;
-import com.kemall.fulfill.outbox.application.service.OutboxImmediateTrigger;
-import com.kemall.fulfill.outbox.domain.model.OutboxMessage;
-import com.kemall.fulfill.outbox.domain.repository.OutboxRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -29,7 +26,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -41,9 +37,9 @@ import java.util.stream.Collectors;
 /**
  * 创建发货单应用服务（店铺端发货 / 拆包）。
  *
- * <p>事务内顺序：锁履约单 → 幂等键裁决 → 校验明细与数量 → 写操作记录 → 写包裹与包裹明细
- * → 更新履约进度与状态 → 写 Outbox 事件。包裹数量计入 shipped_quantity（已分配给包裹），
- * 存在 20 待发货包裹时履约单停留在 20 处理中。</p>
+ * <p>事务内顺序：锁履约单 → 幂等键裁决 → 校验明细与可分配数量 → 写操作记录 → 写包裹与包裹明细
+ * → 更新履约进度与状态 → 写 Outbox 事件。未带运单号的包裹处于 20 待发货，只占用数量
+ * （reserved），不累加 shipped_quantity；带运单号建单等同于建单即确认发货，立即累加已发数量。</p>
  */
 @Slf4j
 @Service
@@ -62,9 +58,7 @@ public class ShipmentCreateAppService {
 
     private final ShipmentOperationRepository shipmentOperationRepository;
 
-    private final OutboxRepository outboxRepository;
-
-    private final OutboxImmediateTrigger outboxImmediateTrigger;
+    private final FulfillmentEventPublisher eventPublisher;
 
     private final ObjectMapper objectMapper;
 
@@ -86,6 +80,7 @@ public class ShipmentCreateAppService {
         }
 
         validateOrder(order);
+        attachReserved(order);
         Map<Long, Long> allocations = validateItems(order, command);
         Shipment shipment = buildShipment(order, command, allocations);
 
@@ -108,11 +103,14 @@ public class ShipmentCreateAppService {
                             "trackingNo", String.valueOf(shipment.getTrackingNo())));
         }
 
-        applyProgress(order, allocations);
+        applyProgress(order, allocations, shipment);
         operation.markSuccess(shipment.getId(), toJson(snapshot(shipment, order)));
         shipmentOperationRepository.update(operation);
-        appendOutbox(order, shipment);
-        outboxImmediateTrigger.trigger();
+        if (shipment.getStatus() == ShipmentStatus.SHIPPED) {
+            eventPublisher.fulfillmentShipped(order, shipment);
+        } else {
+            eventPublisher.shipmentCreated(order, shipment);
+        }
         log.info("[FULFILL] 发货单创建完成 fulfillmentNo={} shipmentNo={} status={} quantity={}",
                 order.getFulfillmentNo(), shipment.getShipmentNo(),
                 shipment.getStatus().code(), shipment.totalQuantity());
@@ -142,6 +140,17 @@ public class ShipmentCreateAppService {
     }
 
     /**
+     * 装配 20 待发货包裹已占用数量：可分配数量 = 待发 - reserved，避免同一数量被重复分配。
+     */
+    private void attachReserved(FulfillmentOrder order) {
+        Map<Long, Long> reserved = shipmentRepository.reservedQuantities(
+                order.getTenantId(), order.getShopId(), order.getId());
+        for (FulfillmentOrderItem item : order.getItems()) {
+            item.setReservedQuantity(reserved.getOrDefault(item.getId(), 0L));
+        }
+    }
+
+    /**
      * 明细与数量校验，返回 orderItemId → 本次发货数量（稳定升序）。
      */
     private Map<Long, Long> validateItems(FulfillmentOrder order, ShipmentCreateCommand command) {
@@ -164,11 +173,11 @@ public class ShipmentCreateAppService {
                         throw new FulfillBusinessException(FulfillErrorCode.SHIPMENT_ITEM_INVALID,
                                 Map.of("orderItemId", String.valueOf(line.orderItemId())));
                     }
-                    if (line.quantity() > item.pendingQuantity()) {
+                    if (line.quantity() > item.availableQuantity()) {
                         throw new FulfillBusinessException(FulfillErrorCode.SHIPMENT_QUANTITY_EXCEEDED,
                                 Map.of("orderItemId", String.valueOf(line.orderItemId()),
                                         "requested", String.valueOf(line.quantity()),
-                                        "pending", String.valueOf(item.pendingQuantity())));
+                                        "available", String.valueOf(item.availableQuantity())));
                     }
                     allocations.put(line.orderItemId(), line.quantity());
                 });
@@ -216,17 +225,21 @@ public class ShipmentCreateAppService {
     }
 
     /**
-     * 推进履约进度：已发数量累加，并按「是否存在待发货包裹」决定 20 / 30 / 40。
+     * 推进履约状态：包裹为 30 已发货时才累加已发数量（确认发货口径）；
+     * 存在 20 待发货包裹 → 20 处理中；否则待发为 0 → 40 全部发货，其余 → 30 部分发货。
      */
-    private void applyProgress(FulfillmentOrder order, Map<Long, Long> allocations) {
-        long total = allocations.values().stream().mapToLong(Long::longValue).sum();
-        for (FulfillmentOrderItem item : order.getItems()) {
-            long quantity = allocations.getOrDefault(item.getOrderItemId(), 0L);
-            if (quantity > 0) {
-                item.setShippedQuantity(item.getShippedQuantity() + quantity);
+    private void applyProgress(FulfillmentOrder order, Map<Long, Long> allocations, Shipment shipment) {
+        boolean shipped = shipment.getStatus() == ShipmentStatus.SHIPPED;
+        if (shipped) {
+            long total = allocations.values().stream().mapToLong(Long::longValue).sum();
+            for (FulfillmentOrderItem item : order.getItems()) {
+                long quantity = allocations.getOrDefault(item.getOrderItemId(), 0L);
+                if (quantity > 0) {
+                    item.setShippedQuantity(item.getShippedQuantity() + quantity);
+                }
             }
+            order.setShippedQuantity(order.getShippedQuantity() + total);
         }
-        order.setShippedQuantity(order.getShippedQuantity() + total);
         if (shipmentRepository.existsPending(order.getTenantId(), order.getShopId(), order.getId())) {
             order.setStatus(FulfillmentStatus.PROCESSING);
         } else if (order.pendingQuantity() == 0) {
@@ -289,41 +302,8 @@ public class ShipmentCreateAppService {
     }
 
     // ------------------------------------------------------------------
-    // Outbox
+    // 结果快照
     // ------------------------------------------------------------------
-
-    /**
-     * 已发货包裹投递 FULFILLMENT_SHIPPED（交易服务推进履约进度）；
-     * 待发货包裹投递 SHIPMENT_CREATED（V1 无消费方，留给物流对接/通知）。
-     */
-    private void appendOutbox(FulfillmentOrder order, Shipment shipment) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("tenantId", order.getTenantId());
-        payload.put("shopId", order.getShopId());
-        payload.put("fulfillmentOrderId", order.getId());
-        payload.put("fulfillmentNo", order.getFulfillmentNo());
-        payload.put("orderId", order.getOrderId());
-        payload.put("orderNo", order.getOrderNo());
-        payload.put("shipmentNo", shipment.getShipmentNo());
-        payload.put("shipmentStatus", shipment.getStatus().code());
-        payload.put("carrierCode", shipment.getCarrierCode());
-        payload.put("trackingNo", shipment.getTrackingNo());
-        payload.put("shippedQuantity", shipment.totalQuantity());
-        payload.put("fulfillmentStatus", order.getStatus().code());
-        payload.put("partial", order.pendingQuantity() > 0);
-        payload.put("shippedAtMillis", shipment.getShippedAt() == null ? null
-                : shipment.getShippedAt().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
-        String json = toJson(payload);
-        if (shipment.getStatus() == ShipmentStatus.SHIPPED) {
-            outboxRepository.save(OutboxMessage.fulfillmentShipped(
-                    OutboxMessage.fulfillmentShippedEventId(order.getFulfillmentNo(), shipment.getShipmentNo()),
-                    order.getTenantId(), order.getShopId(), order.getId(), order.getFulfillmentNo(), json));
-        } else {
-            outboxRepository.save(OutboxMessage.shipmentCreated(
-                    OutboxMessage.shipmentCreatedEventId(shipment.getShipmentNo()),
-                    order.getTenantId(), order.getShopId(), shipment.getId(), shipment.getShipmentNo(), json));
-        }
-    }
 
     private Map<String, Object> snapshot(Shipment shipment, FulfillmentOrder order) {
         Map<String, Object> data = new LinkedHashMap<>();

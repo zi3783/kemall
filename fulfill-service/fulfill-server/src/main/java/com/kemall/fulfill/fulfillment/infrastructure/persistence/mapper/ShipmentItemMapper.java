@@ -31,4 +31,20 @@ public interface ShipmentItemMapper extends BaseMapper<ShipmentItemPO> {
             """)
     List<ShipmentItemPO> selectByShipmentIds(@Param("tenantId") long tenantId,
                                              @Param("shipmentIds") Collection<Long> shipmentIds);
+
+    /**
+     * 履约单下 20 待发货包裹占用的发货明细（用于计算 reserved / available），按明细主键升序。
+     */
+    @Select("""
+            SELECT si.* FROM shipment_item si
+            INNER JOIN shipment s
+                    ON s.tenant_id = si.tenant_id AND s.shop_id = si.shop_id AND s.id = si.shipment_id
+            WHERE si.tenant_id = #{tenantId} AND si.shop_id = #{shopId}
+              AND si.fulfillment_order_id = #{fulfillmentOrderId}
+              AND s.status = 20
+            ORDER BY si.fulfillment_order_item_id ASC
+            """)
+    List<ShipmentItemPO> selectPendingByFulfillmentOrderId(@Param("tenantId") long tenantId,
+                                                           @Param("shopId") long shopId,
+                                                           @Param("fulfillmentOrderId") long fulfillmentOrderId);
 }

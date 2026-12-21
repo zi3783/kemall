@@ -101,7 +101,7 @@ graph TD
 | [inventory-service](inventory/inventory-service.md) | 库存、预占、流水与操作幂等（Dubbo Provider） |
 | [trace-service](trace/trace-service.md) | 下单 TCC、订单/订单组查询、C 端发起支付、取消、SKU 部分退款、履约签收、Outbox 投递 |
 | [pay-service](pay/pay-service.md) | 支付单与支付执行尝试、退款单与退款执行尝试、桩支付通道、Outbox 投递 |
-| [fulfill-service](fulfill/fulfill-service.md) | 消费订单已支付事件建履约单、消费者/店铺履约查询、创建发货单（拆包）、Outbox 回投发货事件 |
+| [fulfill-service](fulfill/fulfill-service.md) | 消费订单已支付事件建履约单、履约查询、创建发货单（拆包）、确认发货、物流轨迹（手工/同步/回调）、确认签收与 Outbox 事件回投 |
 
 ## 3. 本地启动顺序与环境依赖
 
@@ -112,7 +112,7 @@ graph TD
 | Nacos | `172.24.223.134:8848`（dev） | `ke.addr`；网关默认回退 `127.0.0.1` |
 | MySQL | `172.24.223.134:3306`，库 `iam_db` / `inventory_db` / `trade_db` / `pay_db` / `fulfill_db` | 各服务 `spring.datasource.*` |
 | MySQL | `172.24.223.134:3307`，库 `product_db` | product-service / data-sync-service 的 `spring.datasource.*` |
-| Kafka | `172.24.223.134:9092`，Topic `product_sync_version`（同步）、`trade-order-payment-create` / `trade-order-timeout` / `trade-order-paid` / `pay-order-payment-*` / `pay-order-refund-result`（交易支付）、`fulfillment-order-created` / `fulfillment-order-shipped` / `fulfillment-shipment-created`（履约） | data-sync-service / trace-service / pay-service / fulfill-service 的 `spring.kafka.*` |
+| Kafka | `172.24.223.134:9092`，Topic `product_sync_version`（同步）、`trade-order-payment-create` / `trade-order-timeout` / `trade-order-paid` / `pay-order-payment-*` / `pay-order-refund-result`（交易支付）、`fulfillment-order-created` / `fulfillment-order-shipped` / `fulfillment-shipment-created` / `fulfillment-order-received`（履约） | data-sync-service / trace-service / pay-service / fulfill-service 的 `spring.kafka.*` |
 | Elasticsearch | `172.24.223.134:9200`，别名 `kemall_spu` | search-service / data-sync-service 的 `kemall.elasticsearch.*` |
 | Redis | `172.24.223.134:6379`，db `0` | 网关与 IAM 的 `spring.data.redis.*` |
 
@@ -199,6 +199,6 @@ java -jar iam-service/iam-server/target/iam-server-1.0-SNAPSHOT.jar --ke.addr=<h
 | [库存服务](inventory/inventory-service.md) | inventory-service 五个子域（仓库 / 库存 / 操作幂等 / 流水 / 预占）、Redisson 并发控制、HTTP 接口、过期预占定时任务、44000 段错误码 |
 | [交易服务](trace/trace-service.md) | trace-service 订单/支付记录/退款单模型与状态机、下单 TCC、C 端发起支付、退款两阶段、Outbox 立即投递、45000 段错误码、测试数据 |
 | [支付服务](pay/pay-service.md) | pay-service 支付单/执行尝试/退款单/退款尝试、两段事务执行、幂等门闩与加锁顺序、桩通道配置、46000 段错误码、测试数据 |
-| [履约服务](fulfill/fulfill-service.md) | fulfill-service 履约单/包裹模型与状态机、ORDER_PAID 建单幂等、消费者与店铺查询接口、创建发货单（拆包）与幂等键、Outbox 发货事件、47000 段错误码、测试数据 |
+| [履约服务](fulfill/fulfill-service.md) | fulfill-service 履约单/包裹模型与状态机、ORDER_PAID 建单幂等、履约查询、发货与拆包、确认发货、物流轨迹与回调验签、签收与完成判定、Outbox 事件、47000 段错误码、测试数据 |
 | [库存内部 RPC 契约](inventory/inventory-rpc-api.md) | inventory-service 的 Dubbo `InventoryStockRpcService` / `InventoryReservationRpcService`（内网，幂等键显式传参） |
 | [网关](gateway/README.md) | 请求链路、鉴权细节、路由表、Nacos 与 locator、文档聚合、配置与排错 |

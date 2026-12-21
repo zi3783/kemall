@@ -176,6 +176,7 @@ CREATE TABLE `shipment`
     UNIQUE KEY `uk_tenant_shipment_no`(`tenant_id`, `shipment_no`),
     UNIQUE KEY `uk_tenant_shop_fulfillment_shipment`(`tenant_id`, `shop_id`, `fulfillment_order_id`, `id`),
     UNIQUE KEY `uk_tenant_carrier_tracking`(`tenant_id`, `carrier_code`, `tracking_no`),
+    UNIQUE KEY `uk_tenant_shop_shipment`(`tenant_id`,`shop_id`,`id`),
     KEY `idx_tenant_shop_id`(`tenant_id`, `shop_id`, `id`),
     KEY `idx_tenant_shop_status_created`(`tenant_id`, `shop_id`, `status`, `created_at`),
     KEY `idx_fulfillment_order`(`tenant_id`, `shop_id`, `fulfillment_order_id`),

@@ -125,4 +125,33 @@ public class Shipment {
         return items == null ? 0L : items.stream()
                 .mapToLong(item -> item.getQuantity() == null ? 0L : item.getQuantity()).sum();
     }
+
+    /**
+     * 是否 20 待发货（已建包裹但未确认交给物流）。
+     */
+    public boolean isPendingShip() {
+        return status == ShipmentStatus.PENDING_SHIP;
+    }
+
+    /**
+     * 确认发货：20 待发货 → 30 已发货，写入承运商、运单号与实际发货时间。
+     */
+    public void markDispatched(String carrierCode, String carrierName, String trackingNo,
+                               LocalDateTime shippedAt) {
+        this.status = ShipmentStatus.SHIPPED;
+        this.carrierCode = carrierCode;
+        this.carrierName = carrierName;
+        this.trackingNo = trackingNo;
+        this.shippedAt = shippedAt;
+    }
+
+    /**
+     * 确认签收：包裹置 60 已签收并记录签收来源与操作人。
+     */
+    public void markReceived(int signedSource, Long signedBy, LocalDateTime signedAt) {
+        this.status = ShipmentStatus.RECEIVED;
+        this.signedSource = signedSource;
+        this.signedBy = signedBy;
+        this.signedAt = signedAt;
+    }
 }

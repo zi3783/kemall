@@ -51,6 +51,11 @@ public interface FulfillmentOrderRepository {
     Optional<FulfillmentOrder> findByFulfillmentNoForUpdate(long tenantId, long shopId, String fulfillmentNo);
 
     /**
+     * 按主键加行锁查询（物流回调按包裹上的履约单 ID 定位，保持「履约单 → 包裹」加锁顺序）。
+     */
+    Optional<FulfillmentOrder> findByIdForUpdate(long tenantId, long shopId, long id);
+
+    /**
      * 店铺端分页（不传 status 表示全部状态；按 id 降序）。
      */
     PageSlice pageByShop(long tenantId, long shopId, Integer status, long page, long size);

@@ -40,6 +40,9 @@ public class OutboxDispatchService {
     /** 履约单已发货事件 topic（交易服务消费，推进 30 已支付 → 40 履约中 + 履约进度） */
     public static final String TOPIC_FULFILLMENT_SHIPPED = "fulfillment-order-shipped";
 
+    /** 履约单已完成事件 topic（交易服务消费，40 履约中 → 50 已完成） */
+    public static final String TOPIC_FULFILLMENT_COMPLETED = "fulfillment-order-received";
+
     private final OutboxRepository outboxRepository;
 
     private final KafkaTemplate<String, String> kafkaTemplate;
@@ -132,6 +135,9 @@ public class OutboxDispatchService {
         }
         if (OutboxMessage.EVENT_FULFILLMENT_SHIPPED.equals(eventType)) {
             return TOPIC_FULFILLMENT_SHIPPED;
+        }
+        if (OutboxMessage.EVENT_FULFILLMENT_COMPLETED.equals(eventType)) {
+            return TOPIC_FULFILLMENT_COMPLETED;
         }
         throw new IllegalArgumentException("未注册的事件类型: " + eventType);
     }

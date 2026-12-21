@@ -33,6 +33,12 @@ public class FulfillmentItemResp {
 
     private Long pendingQuantity;
 
+    /** 已分配给 20 待发货包裹（未确认发货）的数量 */
+    private Long reservedQuantity;
+
+    /** 还可再分配给新包裹的数量 */
+    private Long availableQuantity;
+
     public static FulfillmentItemResp from(FulfillmentOrderItem item) {
         return FulfillmentItemResp.builder()
                 .fulfillmentItemId(item.getId())
@@ -46,6 +52,8 @@ public class FulfillmentItemResp {
                 .receivedQuantity(item.getReceivedQuantity())
                 .cancelledQuantity(item.getCancelledQuantity())
                 .pendingQuantity(item.pendingQuantity())
+                .reservedQuantity(item.getReservedQuantity())
+                .availableQuantity(item.availableQuantity())
                 .build();
     }
 }

@@ -81,8 +81,17 @@ public class FulfillmentQueryAppService {
 
     /**
      * 详情装配：履约单 + 明细 + 收货地址快照 + 已创建包裹。
+     *
+     * <p>明细补充「已分配给 20 待发货包裹」的占用数量，便于店铺判断剩余可发货数量。</p>
      */
     private FulfillmentDetailResp toDetail(FulfillmentOrder order) {
+        if (order.getItems() != null) {
+            Map<Long, Long> reserved = shipmentRepository.reservedQuantities(
+                    order.getTenantId(), order.getShopId(), order.getId());
+            for (var item : order.getItems()) {
+                item.setReservedQuantity(reserved.getOrDefault(item.getId(), 0L));
+            }
+        }
         FulfillmentDetailResp resp = FulfillmentDetailResp.from(order);
         resp.setShipments(shipmentRepository.findByFulfillmentOrderId(order.getTenantId(), order.getShopId(),
                         order.getId()).stream().map(ShipmentResp::from).toList());
