@@ -21,6 +21,7 @@
         <module>pay-service</module>
         <module>fulfill-service</module>
         <module>aftersale-service</module>
+        <module>account-service</module>
     </modules>
 
     <parent>
