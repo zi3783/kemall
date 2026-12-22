@@ -31,9 +31,10 @@
         </dependency>
         <!-- TCC 契约注解（BusinessActionContext / @TwoPhaseBusinessAction 等）与 xid 透传 -->
         <dependency>
-            <groupId>com.kemall</groupId>
-            <artifactId>common-tcc</artifactId>
-            <version>${project.version}</version>
+            <groupId>org.apache.seata</groupId>
+            <artifactId>seata-tcc</artifactId>
+            <version>2.5.0</version>
+            <scope>provided</scope>
         </dependency>
     </dependencies>
 

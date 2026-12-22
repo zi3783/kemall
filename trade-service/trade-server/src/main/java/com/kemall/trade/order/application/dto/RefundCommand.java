@@ -28,4 +28,12 @@ public class RefundCommand {
 
     /** 幂等键（必填） */
     private String idempotencyKey;
+
+    /**
+     * 跳过退款成功后的库存补偿入库。
+     *
+     * <p>售后退货退款（实物经退货验收回流，由售后服务按验收通过数量入库）置 true，
+     * 避免 Trade 补偿与售后验收入库双重累加库存；仅退款等货未发出的场景保持 false（默认）。</p>
+     */
+    private Boolean skipInventoryCompensate;
 }

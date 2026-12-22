@@ -2,6 +2,8 @@ package com.kemall.inventory.api.rpc;
 
 import com.kemall.inventory.api.rpc.dto.ReservationRpcInfo;
 import com.kemall.inventory.api.rpc.dto.ReserveStockRpcRequest;
+import com.kemall.inventory.api.rpc.dto.StockAftersaleInboundLineRpc;
+import com.kemall.inventory.api.rpc.dto.StockAftersaleInboundRpcResult;
 import com.kemall.inventory.api.rpc.dto.StockCompensateLineRpc;
 import com.kemall.inventory.api.rpc.dto.StockDetailRpcInfo;
 import com.kemall.inventory.api.rpc.dto.StockSummaryRpcInfo;
@@ -73,4 +75,20 @@ public interface InventoryOrderRpcService {
      */
     void compensate(String idempotencyKey, long tenantId, long shopId, String orderNo,
                     List<StockCompensateLineRpc> lines);
+
+    /**
+     * 售后退货入库（售后服务调用，逐明细幂等）。
+     *
+     * <p>仓库由 Provider 定位：店铺自有启用仓按 warehouseId 升序取第一个
+     * （库存行不存在时自动初始化为 0 后累加）。幂等键建议 =
+     * {@code AFTERSALE-INBOUND:{aftersaleNo}:{aftersaleItemId}}，同键同参重放
+     * 返回首次结果（含库存操作单号），异参拒绝。</p>
+     *
+     * @param idempotencyKey 幂等键
+     * @param aftersaleNo    售后单号（落 stock_operation.biz_no / stock_log.biz_no 便于追溯）
+     * @param line           本次入库的 SKU 与数量（验收通过数量）
+     * @return 库存操作单号 + 实际入库仓库 + 归属店铺 + 入库后在库量
+     */
+    StockAftersaleInboundRpcResult aftersaleInbound(String idempotencyKey, long tenantId, long shopId,
+                                                    String aftersaleNo, StockAftersaleInboundLineRpc line);
 }

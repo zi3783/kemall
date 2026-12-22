@@ -11,6 +11,8 @@ import com.kemall.inventory.api.rpc.dto.ReservationItemRpcInfo;
 import com.kemall.inventory.api.rpc.dto.ReservationRpcInfo;
 import com.kemall.inventory.api.rpc.dto.ReserveOrderLineRpc;
 import com.kemall.inventory.api.rpc.dto.ReserveStockRpcRequest;
+import com.kemall.inventory.api.rpc.dto.StockAftersaleInboundLineRpc;
+import com.kemall.inventory.api.rpc.dto.StockAftersaleInboundRpcResult;
 import com.kemall.inventory.api.rpc.dto.StockCompensateLineRpc;
 import com.kemall.inventory.api.rpc.dto.StockDetailRpcInfo;
 import com.kemall.inventory.api.rpc.dto.StockSummaryRpcInfo;
@@ -19,6 +21,7 @@ import com.kemall.inventory.stock.application.service.StockQueryAppService;
 import com.kemall.inventory.stock.domain.exception.StockBusinessException;
 import com.kemall.inventory.stock.domain.exception.StockErrorCode;
 import com.kemall.inventory.stock.domain.gateway.ShopTenancyGateway;
+import com.kemall.inventory.stock.operation.application.service.StockOperationAppService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
 
@@ -43,6 +46,8 @@ public class InventoryOrderRpcServiceImpl implements InventoryOrderRpcService {
     private final StockQueryAppService stockQueryAppService;
 
     private final ReservationCommandAppService reservationCommandAppService;
+
+    private final StockOperationAppService stockOperationAppService;
 
     @Override
     public List<StockDetailRpcInfo> queryAvailable(long tenantId, long shopId, long skuId) {
@@ -105,6 +110,26 @@ public class InventoryOrderRpcServiceImpl implements InventoryOrderRpcService {
                         l.getQuantity() == null ? 0L : l.getQuantity()))
                 .toList();
         reservationCommandAppService.compensateInbound(tenantId, shopId, idempotencyKey, orderNo, domainLines);
+    }
+
+    @Override
+    public StockAftersaleInboundRpcResult aftersaleInbound(String idempotencyKey, long tenantId, long shopId,
+                                                           String aftersaleNo, StockAftersaleInboundLineRpc line) {
+        shopTenancyGateway.assertShopOperable(tenantId, shopId);
+        if (idempotencyKey == null || idempotencyKey.isBlank() || aftersaleNo == null || aftersaleNo.isBlank()
+                || line == null || line.getSkuId() == null || line.getQuantity() == null) {
+            throw new StockBusinessException(StockErrorCode.STOCK_QTY_INVALID);
+        }
+        StockOperationAppService.AftersaleInboundSnapshot snapshot = stockOperationAppService.aftersaleInbound(
+                tenantId, shopId, idempotencyKey, aftersaleNo, line.getSkuId(), line.getQuantity());
+        return StockAftersaleInboundRpcResult.builder()
+                .operationNo(snapshot.operationNo())
+                .warehouseId(snapshot.warehouseId())
+                .stockOwnerShopId(snapshot.stockOwnerShopId())
+                .skuId(snapshot.skuId())
+                .quantity(snapshot.quantity())
+                .onHandQtyAfter(snapshot.onHandQtyAfter())
+                .build();
     }
 
     private ReserveOrderLine toOrderLine(ReserveOrderLineRpc rpc) {

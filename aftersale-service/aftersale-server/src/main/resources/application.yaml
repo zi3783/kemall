@@ -1,0 +1,119 @@
+server:
+  port: 8092
+
+spring:
+  application:
+    name: aftersale-service
+  profiles:
+    default: dev
+
+  # 虚拟线程
+  threads:
+    virtual:
+      enabled: true
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${ke.addr:127.0.0.1}:8848
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${ke.addr}:3306/aftersale_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: 123456
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 20
+      connection-timeout: 3000
+
+  data:
+    redis:
+      host: ${ke.addr}
+      port: 6379
+      database: 0
+      timeout: 5s
+      lettuce:
+        pool:
+          max-active: 32
+          max-idle: 16
+          min-idle: 4
+
+  # Kafka：消费交易退款状态事件；Outbox 投递售后事件（手动 ack，处理成功才提交位点）
+  kafka:
+    bootstrap-servers: ${ke.addr:127.0.0.1}:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+    consumer:
+      group-id: aftersale-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: manual
+
+dubbo:
+  application:
+    name: aftersale-service
+  registry:
+    address: nacos://${ke.addr:127.0.0.1}:8848
+  protocol:
+    name: dubbo
+    port: 20886             # Provider 显式端口，避免与其他 Provider 冲突（product 20881 / inventory 20882 / trade 20883）
+    threadpool: virtual     # 3.3.6 原生虚拟线程池
+
+  # 禁用 Dubbo 内置 spring-security filter：自研 TokenPropagationFilter + TokenAuthenticationFilter
+  # 内置 filter 会序列化整个 SecurityContext(KemallAuthentication)，
+  # Provider 侧反序列化时不在 Jackson allowlist 会抛异常。
+  provider:
+    filter: -authenticationResolver,-authenticationExceptionTranslator
+  consumer:
+    filter: -authenticationPrepare,-contextHolderParametersSelectedTransfer
+
+kemall:
+  security:
+    # 复用 common-security 的 JWT 过滤器与默认 SecurityFilterChain
+    white-list:
+      - /doc.html
+      - /webjars/**
+      - /v3/api-docs
+      - /v3/api-docs/**
+      - /v3/api-docs.yaml
+      - /swagger-ui/**
+      - /swagger-ui.html
+      - /favicon.ico
+      - /error
+    jwt:
+      # 与 IAM、网关共用同一 Base64 密钥
+      secret: mK3vT9xQ2pL7wR5nY8cJ4hF6bD1sA0zGqW2eU7iO9rPk
+      # 单位：秒；验签侧不读取，仅与 IAM 配置保持一致
+      access-expiration: 1800
+      refresh-expiration: 604800
+      issuer: iam
+      audience: kemall-api
+
+# 本服务所有表都没有 deleted 列：不配置 mybatis-plus.global-config.db-config.logic-delete-field，
+# 保持逻辑删除关闭（与 fulfill-service 一致）；实体也不标注 @TableLogic。
+
+aftersale:
+  outbox:
+    # Outbox 扫描间隔（毫秒）与单批上限
+    dispatch-interval-millis: 30000
+    batch-size: 100
+    # 事务提交后立即投递 outbox（消除 30 秒轮询延迟）；false 则退回纯定时扫描兜底
+    immediate-dispatch-enabled: true
+
+  # 命令幂等（aftersale_operation）：RETRY 接管认领租约（秒）。
+  # 须大于最坏业务事务耗时（含 RPC：snapshot+lock ≈ 16s），防接管执行期被并发二次接管；
+  # 崩溃遗留最长等待该时长后可接管
+  operation:
+    claim-lease-seconds: 60
+
+# 接口文档（仅开发期，生产包已剔除依赖）
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn

@@ -121,7 +121,9 @@ public class RefundAppService {
         try {
             RefundRpcInfo info = executeRefundRpc(order, key, refundAmount, command.getReason(),
                     prep.refundOrderId(), prep.refundNo());
-            compensateIfNeeded(order, key, results, info.getRefundNo());
+            if (!Boolean.TRUE.equals(command.getSkipInventoryCompensate())) {
+                compensateIfNeeded(order, key, results, info.getRefundNo());
+            }
             return txService.applyRefundResult(tenantId, orderNo, results, info.getRefundNo(),
                     refundAmount, fullyRefunded, OrderOperationType.SHOP_OTHER, key,
                     command.getSource(), command.getOperatorId(), null, command.getReason(),
@@ -130,6 +132,14 @@ public class RefundAppService {
             txService.markCancelFailed(tenantId, OrderOperationType.SHOP_OTHER, key, orderNo, e.getMessage());
             throw e;
         }
+    }
+
+    /**
+     * 售后侧退款入口（aftersale-service 经 RPC 发起）：固定店铺来源，复用既有退款链路。
+     */
+    public RefundResult refundForAftersale(RefundCommand command) {
+        command.setSource(CancelTriggerSource.SHOP_MEMBER);
+        return refund(command);
     }
 
     /**

@@ -38,6 +38,9 @@ public class TradeOrderItemPO extends BasePO {
 
     private Long refundingQuantity;
 
+    /** 售后占用数量（active 售后单预留，未进退款） */
+    private Long afterSaleLockedQuantity;
+
     private Long unitPrice;
 
     private Long originalAmount;

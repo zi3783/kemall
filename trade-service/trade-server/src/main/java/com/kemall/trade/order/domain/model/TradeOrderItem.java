@@ -49,6 +49,9 @@ public class TradeOrderItem {
     /** 退款处理中数量（退款预占，与 refundedQuantity 合计不可超 quantity） */
     private Long refundingQuantity;
 
+    /** 售后占用数量（active 售后单已预留未进退款，由售后 RPC 维护，订单更新不覆盖） */
+    private Long afterSaleLockedQuantity;
+
     /** 单价（分） */
     private Long unitPrice;
 
@@ -159,8 +162,80 @@ public class TradeOrderItem {
             throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_EXCEED_LIMIT,
                     Map.of("skuId", String.valueOf(skuId)));
         }
+        // 退款处理中接力扣减：售后退款先冲销 refunding，剩余部分（取消退款等非售后链路
+        // refunding 为 0）直接入已退；避免同一数量既算处理中又算已退而重复占用
+        long refundingQty = nz(refundingQuantity);
+        this.refundingQuantity = refundingQty - Math.min(refundQuantity, refundingQty);
+        long refundingAmt = nz(refundingAmount);
+        this.refundingAmount = refundingAmt - Math.min(refundAmount, refundingAmt);
         this.refundedQuantity += refundQuantity;
         this.refundedAmount += refundAmount;
+    }
+
+    /**
+     * 可售后余量 = 购买数量 - 已退款 - 退款处理中 - 售后占用。
+     */
+    public long afterSaleAvailableQuantity() {
+        long locked = afterSaleLockedQuantity == null ? 0L : afterSaleLockedQuantity;
+        return quantity - refundedQuantity - refundingQuantity - locked;
+    }
+
+    /**
+     * 预留售后数量：校验余量后累加占用（须在明细行锁内调用）。
+     */
+    public void lockAfterSale(long lockQuantity) {
+        if (lockQuantity <= 0 || lockQuantity > afterSaleAvailableQuantity()) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_EXCEED_LIMIT,
+                    Map.of("skuId", String.valueOf(skuId),
+                            "available", afterSaleAvailableQuantity(),
+                            "requested", lockQuantity));
+        }
+        this.afterSaleLockedQuantity = (afterSaleLockedQuantity == null ? 0L
+                : afterSaleLockedQuantity) + lockQuantity;
+    }
+
+    /**
+     * 释放售后数量：占用回退（须在明细行锁内调用）。
+     */
+    public void releaseAfterSale(long releaseQuantity) {
+        long locked = afterSaleLockedQuantity == null ? 0L : afterSaleLockedQuantity;
+        if (releaseQuantity < 0 || releaseQuantity > locked) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_ITEM_INVALID,
+                    Map.of("skuId", String.valueOf(skuId),
+                            "locked", locked, "release", releaseQuantity));
+        }
+        this.afterSaleLockedQuantity = locked - releaseQuantity;
+    }
+
+    /**
+     * 售后退款发起：售后占用 → 退款处理中（数量与金额接替，须在明细行锁内调用）。
+     *
+     * <p>只搬运实际仍在占用的部分（容忍取消退款等无售后占用场景）；搬运后
+     * 可售后余量不变——占用只是从「已申请未退款」移动到「退款处理中」，
+     * 不会像原先那样被 locked 与 refunded 双重扣减。</p>
+     *
+     * @return 实际搬运数量
+     */
+    public long moveAfterSaleToRefunding(long quantity, long amount) {
+        if (quantity <= 0) {
+            return 0L;
+        }
+        long locked = nz(afterSaleLockedQuantity);
+        long movedQty = Math.min(quantity, locked);
+        if (movedQty <= 0) {
+            return 0L;
+        }
+        // 数量未足额搬运时按比例折算金额（整除，余数留在剩余占用中）
+        long movedAmount = movedQty == quantity ? Math.max(0L, amount)
+                : Math.max(0L, amount) * movedQty / quantity;
+        this.afterSaleLockedQuantity = locked - movedQty;
+        this.refundingQuantity = nz(refundingQuantity) + movedQty;
+        this.refundingAmount = nz(refundingAmount) + movedAmount;
+        return movedQty;
+    }
+
+    private static long nz(Long value) {
+        return value == null ? 0L : value;
     }
 
     public Long getId() {
@@ -213,6 +288,14 @@ public class TradeOrderItem {
 
     public Long getRefundingQuantity() {
         return refundingQuantity;
+    }
+
+    public Long getAfterSaleLockedQuantity() {
+        return afterSaleLockedQuantity;
+    }
+
+    public void setAfterSaleLockedQuantity(Long afterSaleLockedQuantity) {
+        this.afterSaleLockedQuantity = afterSaleLockedQuantity;
     }
 
     public Long getUnitPrice() {

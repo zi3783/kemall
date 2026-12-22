@@ -123,3 +123,39 @@ CREATE TABLE IF NOT EXISTS order_receiver
     KEY idx_tenant_shop_order (tenant_id, shop_id, order_id),
     CONSTRAINT fk_order_receiver_order FOREIGN KEY(tenant_id, shop_id, order_id) REFERENCES trade_order(tenant_id, shop_id, id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '订单收货地址快照';
+
+-- =============================================================================
+-- 售后支撑（aftersale-service）：明细售后占用记账 + 预留记录表
+-- =============================================================================
+
+-- 明细售后占用数量：active 售后单已预留、未进入退款的数量（售后 RPC 预留/释放维护）
+ALTER TABLE trade_order_item
+    ADD COLUMN after_sale_locked_qty BIGINT NOT NULL DEFAULT 0
+    COMMENT '售后占用数量（active售后单预留，未进退款）' AFTER refunding_quantity,
+    ADD CONSTRAINT chk_item_aftersale_qty
+    CHECK (after_sale_locked_qty >= 0 AND after_sale_locked_qty + refunded_quantity + refunding_quantity <= quantity);
+
+-- 售后数量预留记录：同一售后单同一明细一条（uk），request_hash 用于同键异参裁决
+CREATE TABLE after_sale_lock
+(
+    id BIGINT NOT NULL,
+    tenant_id BIGINT NOT NULL,
+    shop_id BIGINT NOT NULL,
+    order_id BIGINT NOT NULL,
+    order_no VARCHAR(64) NOT NULL COMMENT '订单号冗余（释放时定位订单）',
+    order_item_id BIGINT NOT NULL,
+    aftersale_no VARCHAR(64) NOT NULL COMMENT '售后单号（预留业务身份）',
+    locked_qty BIGINT NOT NULL COMMENT '本次预留数量',
+    status TINYINT NOT NULL DEFAULT 1 COMMENT '1占用 2已释放',
+    request_hash CHAR(64) NOT NULL COMMENT '预留请求SHA-256摘要',
+    locked_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    released_at DATETIME(3) NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),
+    PRIMARY KEY(id),
+    UNIQUE KEY uk_aftersale_item(tenant_id, aftersale_no, order_item_id),
+    KEY idx_lock_order(tenant_id, shop_id, order_id, created_at),
+    CONSTRAINT fk_lock_order FOREIGN KEY(tenant_id, shop_id, order_id) REFERENCES trade_order(tenant_id, shop_id, id),
+    CONSTRAINT chk_lock_status CHECK (status IN (1, 2)),
+    CONSTRAINT chk_lock_qty CHECK (locked_qty > 0)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '售后数量预留记录';

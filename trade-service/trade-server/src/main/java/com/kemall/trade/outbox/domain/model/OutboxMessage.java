@@ -28,6 +28,9 @@ public class OutboxMessage {
     /** 事件类型：订单已支付（支付成功入账后发布，履约服务消费创建履约单） */
     public static final String EVENT_ORDER_PAID = "ORDER_PAID";
 
+    /** 事件类型：退款单状态变化（ aftersale-service 消费，推进售后退款进度） */
+    public static final String EVENT_REFUND_STATUS_CHANGED = "REFUND_STATUS_CHANGED";
+
     /** 事件 ID 前缀：创建支付单 */
     public static final String EVENT_ID_PREFIX_PAYMENT_CREATE = "PAYMENT-CREATE:";
 
@@ -36,6 +39,9 @@ public class OutboxMessage {
 
     /** 事件 ID 前缀：订单已支付 */
     public static final String EVENT_ID_PREFIX_ORDER_PAID = "ORDER-PAID:";
+
+    /** 事件 ID 前缀：退款状态变化 */
+    public static final String EVENT_ID_PREFIX_REFUND_STATUS = "REFUND-STATUS:";
 
     public static final String AGGREGATE_ORDER = "ORDER";
 
@@ -162,5 +168,32 @@ public class OutboxMessage {
      */
     public static String orderPaidEventId(String orderNo) {
         return EVENT_ID_PREFIX_ORDER_PAID + orderNo;
+    }
+
+    /**
+     * 退款状态变化事件（退款单终态迁移同一事务写入）：nextRetryAt = now，立即投递。
+     */
+    public static OutboxMessage refundStatusChanged(String eventId, Long tenantId, Long shopId,
+                                                    Long refundOrderId, String payload) {
+        return OutboxMessage.builder()
+                .eventId(eventId)
+                .tenantId(tenantId)
+                .shopId(shopId)
+                .aggregateType(AGGREGATE_REFUND)
+                .aggregateId(refundOrderId)
+                .eventType(EVENT_REFUND_STATUS_CHANGED)
+                .eventVersion(1)
+                .payload(payload)
+                .status(OutboxStatus.PENDING)
+                .retryCount(0)
+                .nextRetryAt(LocalDateTime.now())
+                .build();
+    }
+
+    /**
+     * 退款状态变化事件 ID（按退款单号 + 目标状态唯一：一张退款单每个状态只发一次）。
+     */
+    public static String refundStatusChangedEventId(String refundNo, int refundStatus) {
+        return EVENT_ID_PREFIX_REFUND_STATUS + refundNo + ":" + refundStatus;
     }
 }

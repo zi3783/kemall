@@ -74,6 +74,49 @@ public class OrderRepositoryImpl implements OrderRepository {
         paymentRecordMapper.insert(toPO(record));
     }
 
+    /**
+     * 只回写明细的售后占用列 after_sale_locked_qty（按明细 id 升序，聚合其余列不动）。
+     */
+    @Override
+    public void updateItemsAfterSaleLocked(TradeOrder order) {
+        if (order.getItems() == null) {
+            return;
+        }
+        order.getItems().stream()
+                .filter(item -> item.getId() != null)
+                .sorted(Comparator.comparing(TradeOrderItem::getId))
+                .forEach(item -> itemMapper.update(null,
+                        Wrappers.<TradeOrderItemPO>lambdaUpdate()
+                                .eq(TradeOrderItemPO::getId, item.getId())
+                                .eq(TradeOrderItemPO::getTenantId, order.getTenantId())
+                                .set(TradeOrderItemPO::getAfterSaleLockedQuantity,
+                                        item.getAfterSaleLockedQuantity())));
+    }
+
+    @Override
+    public void updateItemsRefundState(TradeOrder order) {
+        if (order.getItems() == null) {
+            return;
+        }
+        order.getItems().stream()
+                .filter(item -> item.getId() != null)
+                .sorted(Comparator.comparing(TradeOrderItem::getId))
+                .forEach(item -> itemMapper.update(null,
+                        Wrappers.<TradeOrderItemPO>lambdaUpdate()
+                                .eq(TradeOrderItemPO::getId, item.getId())
+                                .eq(TradeOrderItemPO::getTenantId, order.getTenantId())
+                                .set(TradeOrderItemPO::getAfterSaleLockedQuantity,
+                                        item.getAfterSaleLockedQuantity())
+                                .set(TradeOrderItemPO::getRefundingQuantity,
+                                        item.getRefundingQuantity())
+                                .set(TradeOrderItemPO::getRefundingAmount,
+                                        item.getRefundingAmount())
+                                .set(TradeOrderItemPO::getRefundedQuantity,
+                                        item.getRefundedQuantity())
+                                .set(TradeOrderItemPO::getRefundedAmount,
+                                        item.getRefundedAmount())));
+    }
+
     @Override
     public void update(TradeOrder order) {
         int rows = orderMapper.updateById(toPO(order));
@@ -296,6 +339,7 @@ public class OrderRepositoryImpl implements OrderRepository {
         po.setQuantity(item.getQuantity());
         po.setRefundedQuantity(item.getRefundedQuantity());
         po.setRefundingQuantity(item.getRefundingQuantity());
+        po.setAfterSaleLockedQuantity(item.getAfterSaleLockedQuantity());
         po.setUnitPrice(item.getUnitPrice());
         po.setOriginalAmount(item.getOriginalAmount());
         po.setDiscountAmount(item.getDiscountAmount());
@@ -306,12 +350,15 @@ public class OrderRepositoryImpl implements OrderRepository {
     }
 
     private TradeOrderItem toDomain(TradeOrderItemPO po) {
-        return TradeOrderItem.restore(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
+        TradeOrderItem item = TradeOrderItem.restore(po.getId(), po.getTenantId(), po.getShopId(), po.getOrderId(),
                 po.getSpuId(), po.getSkuId(), po.getProductName(), po.getSkuName(),
                 po.getSkuSpecJson(), po.getMainImage(), po.getQuantity(),
                 po.getRefundedQuantity(), po.getRefundingQuantity(),
                 po.getUnitPrice(), po.getOriginalAmount(), po.getDiscountAmount(),
                 po.getPayableAmount(), po.getRefundedAmount(), po.getRefundingAmount());
+        item.setAfterSaleLockedQuantity(po.getAfterSaleLockedQuantity() == null ? 0L
+                : po.getAfterSaleLockedQuantity());
+        return item;
     }
 
     private OrderDiscountPO toPO(OrderDiscount discount) {

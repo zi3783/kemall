@@ -14,6 +14,9 @@ public class RefundResult {
 
     private String refundNo;
 
+    /** Trade 退款单 ID（售后侧留痕 aftersale_refund_record.trade_refund_order_id） */
+    private Long refundOrderId;
+
     /** 本次退款金额（分） */
     private long refundAmount;
 

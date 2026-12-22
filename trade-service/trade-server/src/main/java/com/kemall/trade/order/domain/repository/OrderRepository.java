@@ -25,6 +25,17 @@ public interface OrderRepository {
     void update(TradeOrder order);
 
     /**
+     * 只回写明细的售后占用列 after_sale_locked_qty（按明细 id 升序，聚合其余列不动）。
+     */
+    void updateItemsAfterSaleLocked(TradeOrder order);
+
+    /**
+     * 只回写明细的退款状态列（售后占用 / 退款处理中 / 已退款的数量与金额），
+     * 用于退款发起时「售后占用 → 退款处理中」的接替写入（聚合与其余列不动）。
+     */
+    void updateItemsRefundState(TradeOrder order);
+
+    /**
      * 新增支付关联记录（下单 Confirm 写占位记录用；聚合 update 只更新已存在记录的累计列）。
      */
     void savePaymentRecord(OrderPaymentRecord record);

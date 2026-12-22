@@ -3,12 +3,15 @@ package com.kemall.inventory.stock.operation.application.service;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kemall.common.contract.result.PageResult;
 import com.kemall.inventory.api.dto.stock.AdjustStockRequest;
 import com.kemall.inventory.api.dto.stock.InitializeStockRequest;
 import com.kemall.inventory.api.dto.stock.InboundStockRequest;
 import com.kemall.inventory.api.dto.stock.StockDetailInfo;
 import com.kemall.inventory.stock.application.service.StockCommandAppService;
 import com.kemall.inventory.stock.application.service.StockMutationResult;
+import com.kemall.inventory.stock.domain.exception.StockBusinessException;
+import com.kemall.inventory.stock.domain.exception.StockErrorCode;
 import com.kemall.inventory.stock.log.domain.model.StockLog;
 import com.kemall.inventory.stock.log.domain.repository.StockLogRepository;
 import com.kemall.inventory.stock.operation.domain.exception.OperationBusinessException;
@@ -17,13 +20,19 @@ import com.kemall.inventory.stock.operation.domain.model.OperationType;
 import com.kemall.inventory.stock.operation.domain.model.StockOperation;
 import com.kemall.inventory.stock.operation.domain.repository.OperationRepository;
 import com.kemall.inventory.stock.operation.domain.service.OperationDomainService;
+import com.kemall.inventory.warehouse.domain.model.Warehouse;
+import com.kemall.inventory.warehouse.domain.model.WarehouseQuery;
+import com.kemall.inventory.warehouse.domain.model.WarehouseStatus;
+import com.kemall.inventory.warehouse.domain.repository.WarehouseRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -43,11 +52,16 @@ public class StockOperationAppService {
     /** 同幂等键锁等待超时（秒） */
     private static final int IDEMPOTENCY_LOCK_TIMEOUT_SECONDS = 5;
 
+    /** 退货入库仓库定位扫描上限（店铺自有仓数量级极小） */
+    private static final int WAREHOUSE_LOCATE_LIMIT = 100;
+
     private final OperationRepository operationRepository;
 
     private final StockCommandAppService stockCommandAppService;
 
     private final StockLogRepository stockLogRepository;
+
+    private final WarehouseRepository warehouseRepository;
 
     private final ObjectMapper objectMapper;
 
@@ -117,6 +131,72 @@ public class StockOperationAppService {
                             buildStockLog(tenantId, shopId, ref, OperationType.ADJUST,
                                     idempotencyKey, request, result)));
                 });
+    }
+
+    /**
+     * 售后退货入库结果快照（持久化于 result_json，重放时还原库存操作单号）。
+     */
+    public record AftersaleInboundSnapshot(String operationNo, Long warehouseId, Long stockOwnerShopId,
+                                           Long skuId, Long quantity, Long onHandQtyAfter) {
+    }
+
+    /**
+     * 售后退货入库（幂等）：店铺自有启用仓按 warehouseId 升序定位，实物在库原子累加。
+     *
+     * <p>仓库由 Provider 定位（调用方不感知仓库）；库存行不存在时自动初始化为 0 后累加。
+     * 幂等模板内同键同参重放返回首次结果快照（含库存操作单号），异参拒绝。
+     * biz_no 记录售后单号，便于跨服务对账追溯。</p>
+     *
+     * @param idempotencyKey 幂等键（建议 = AFTERSALE-INBOUND:{aftersaleNo}:{aftersaleItemId}）
+     * @param aftersaleNo    售后单号（落 stock_operation.biz_no / stock_log.biz_no）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public AftersaleInboundSnapshot aftersaleInbound(long tenantId, long shopId, String idempotencyKey,
+                                                     String aftersaleNo, long skuId, long quantity) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new OperationBusinessException(OperationErrorCode.OPERATION_HASH_INVALID,
+                    Map.of("rule", "idempotencyKey required"));
+        }
+        if (aftersaleNo == null || aftersaleNo.isBlank()) {
+            throw new OperationBusinessException(OperationErrorCode.OPERATION_HASH_INVALID,
+                    Map.of("rule", "aftersaleNo required"));
+        }
+        if (quantity <= 0) {
+            throw new StockBusinessException(StockErrorCode.STOCK_QTY_INVALID);
+        }
+        Warehouse warehouse = locateReturnWarehouse(tenantId, shopId);
+        long stockOwnerShopId = warehouse.getShopId() == null ? 0L : warehouse.getShopId();
+
+        InboundStockRequest request = new InboundStockRequest();
+        request.setSkuId(skuId);
+        request.setWarehouseId(warehouse.getId());
+        request.setQuantity(quantity);
+
+        return execute(tenantId, shopId, idempotencyKey, OperationType.INBOUND, request, aftersaleNo,
+                AftersaleInboundSnapshot.class,
+                ref -> {
+                    StockMutationResult result = stockCommandAppService.inbound(tenantId, shopId, request);
+                    return new OperationOutcome(new AftersaleInboundSnapshot(
+                                    ref.operationNo(), warehouse.getId(), stockOwnerShopId,
+                                    skuId, quantity, result.after().getOnHandQty()),
+                            List.of(buildStockLog(tenantId, shopId, ref, OperationType.INBOUND,
+                                    aftersaleNo, request, result)));
+                });
+    }
+
+    /**
+     * 定位退货入库仓库：店铺自有启用仓按 warehouseId 升序取第一个。
+     */
+    private Warehouse locateReturnWarehouse(long tenantId, long shopId) {
+        if (shopId <= 0) {
+            throw new StockBusinessException(StockErrorCode.STOCK_SHOP_UNAVAILABLE);
+        }
+        WarehouseQuery query = new WarehouseQuery(tenantId, shopId, null, WarehouseStatus.ENABLED, null);
+        PageResult<Warehouse> page = warehouseRepository.findPage(query, 1, WAREHOUSE_LOCATE_LIMIT);
+        return page.getRecords().stream()
+                .min(Comparator.comparing(Warehouse::getId))
+                .orElseThrow(() -> new StockBusinessException(StockErrorCode.STOCK_WAREHOUSE_MISMATCH,
+                        Map.of("shopId", String.valueOf(shopId))));
     }
 
     /**

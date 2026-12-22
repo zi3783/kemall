@@ -15,6 +15,7 @@ public final class ErrorCodeSegment {
     public static final int PAY = 50000;
     public static final int FULFILL = 47000;
     public static final int MARKETING = 60000;
+    public static final int AFTERSALE = 52000;
 
     private ErrorCodeSegment() {
     }

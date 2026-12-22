@@ -1,6 +1,8 @@
 package com.kemall.trade.order.application.service;
 
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kemall.trade.operation.domain.exception.OperationBusinessException;
 import com.kemall.trade.operation.domain.exception.OperationErrorCode;
 import com.kemall.trade.operation.domain.model.OperationStatus;
@@ -13,6 +15,7 @@ import com.kemall.trade.order.application.dto.CancelCommand;
 import com.kemall.trade.order.application.dto.RefundResult;
 import com.kemall.trade.order.domain.exception.OrderBusinessException;
 import com.kemall.trade.order.domain.exception.OrderErrorCode;
+import com.kemall.trade.order.domain.model.AfterSaleLock;
 import com.kemall.trade.order.domain.model.CancelStatus;
 import com.kemall.trade.order.domain.model.CancelTriggerSource;
 import com.kemall.trade.order.domain.model.OrderStatus;
@@ -25,6 +28,7 @@ import com.kemall.trade.order.domain.model.RefundOrderItem;
 import com.kemall.trade.order.domain.model.RefundType;
 import com.kemall.trade.order.domain.model.TradeOrder;
 import com.kemall.trade.order.domain.model.TradeOrderItem;
+import com.kemall.trade.order.domain.repository.AfterSaleLockRepository;
 import com.kemall.trade.order.domain.repository.OrderRepository;
 import com.kemall.trade.order.domain.repository.OrderStatusLogRepository;
 import com.kemall.trade.order.domain.repository.RefundOrderRepository;
@@ -38,15 +42,21 @@ import com.kemall.trade.ordergroup.domain.model.TradeOrderGroup;
 import com.kemall.trade.ordergroup.domain.repository.OrderGroupRepository;
 import com.kemall.trade.ordergroup.domain.service.OrderGroupCancelPolicy;
 import com.kemall.trade.ordergroup.domain.service.OrderGroupStatusAggregator;
+import com.kemall.trade.outbox.domain.model.OutboxMessage;
+import com.kemall.trade.outbox.domain.repository.OutboxRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 取消/退款本地事务服务（只承载本地写库，RPC 一律在事务外由编排层执行）。
@@ -67,6 +77,12 @@ public class OrderCancelTxService {
     private final OrderStatusLogRepository statusLogRepository;
 
     private final RefundOrderRepository refundOrderRepository;
+
+    private final AfterSaleLockRepository afterSaleLockRepository;
+
+    private final OutboxRepository outboxRepository;
+
+    private final ObjectMapper objectMapper;
 
     /**
      * 子订单取消准备结果。
@@ -335,6 +351,10 @@ public class OrderCancelTxService {
         }
         RefundOrder refundOrder = ensureRefundOrder(tenantId, order, idempotencyKey, requestHash,
                 fullyRefunded ? RefundType.FULL : RefundType.PARTIAL, reasonType, reason, lines);
+        // 售后退款：售后占用接替为退款处理中（仅首次建单，幂等重放不重复搬运）
+        if (existing == null && settleAfterSaleLock(tenantId, order, idempotencyKey, lines)) {
+            orderRepository.updateItemsRefundState(order);
+        }
         return new RefundPrep(order.getId(), order.getShopId(), operation.getId(),
                 refundOrder.getId(), refundOrder.getRefundNo());
     }
@@ -420,16 +440,90 @@ public class OrderCancelTxService {
                 String.valueOf(refundAmount));
         markRefundOrderSuccess(refundOrderId, refundNo);
         aggregateGroupIfPresent(tenantId, order.getOrderGroupId());
+        appendRefundStatusEvent(order, refundOrderId, refundNo, 3, refundAmount,
+                order.isFullyRefunded());
 
         TradeOrder latest = orderRepository.findByOrderNo(tenantId, orderNo).orElse(order);
         return RefundResult.builder()
                 .orderNo(orderNo)
                 .refundNo(refundNo)
+                .refundOrderId(refundOrderId)
                 .refundAmount(refundAmount)
                 .totalRefundedAmount(latest.getAmount().refundedAmount())
                 .fullyRefunded(latest.isFullyRefunded())
                 .status(latest.getStatus().code())
                 .build();
+    }
+
+    /**
+     * 售后占用量结算（退款发起时一次性）。
+     *
+     * <p>审核通过数量从「售后占用」接替到「退款处理中」，未通过部分的占用直接
+     * 释放（审核已终结，不会再退）。接替后 `可售后余量` 不变，避免原先
+     * locked 与 refunded 双重扣减导致的少退。</p>
+     *
+     * <p>仅在首次建立退款单时调用（existing == null），幂等重放不重复搬运；
+     * 非售后退款（退款幂等键无售后单号）直接跳过。</p>
+     *
+     * @return true = 有明细变动，需要回写退款状态列
+     */
+    private boolean settleAfterSaleLock(long tenantId, TradeOrder order, String refundKey,
+                                        List<RefundAmountCalculator.LineResult> lines) {
+        String aftersaleNo = aftersaleNoOfRefundKey(refundKey);
+        if (aftersaleNo == null) {
+            return false;
+        }
+        List<AfterSaleLock> locks = afterSaleLockRepository.findByAftersaleNo(tenantId, aftersaleNo);
+        if (locks.isEmpty()) {
+            return false;
+        }
+        Map<Long, RefundAmountCalculator.LineResult> lineBySkuId = new LinkedHashMap<>();
+        for (RefundAmountCalculator.LineResult line : lines) {
+            lineBySkuId.putIfAbsent(line.skuId(), line);
+        }
+        Map<Long, TradeOrderItem> itemsById = order.getItems().stream()
+                .collect(Collectors.toMap(TradeOrderItem::getId, Function.identity()));
+        LocalDateTime now = LocalDateTime.now();
+        boolean changed = false;
+        // 明细按 order_item_id 升序处理，防死锁约定
+        for (AfterSaleLock lock : locks.stream()
+                .filter(AfterSaleLock::isLocked)
+                .sorted(Comparator.comparing(AfterSaleLock::getOrderItemId))
+                .toList()) {
+            TradeOrderItem item = itemsById.get(lock.getOrderItemId());
+            if (item == null) {
+                continue;
+            }
+            RefundAmountCalculator.LineResult line = lineBySkuId.get(item.getSkuId());
+            if (line != null && line.quantity() > 0) {
+                item.moveAfterSaleToRefunding(line.quantity(), line.amount());
+            }
+            // 未通过部分的占用直接释放
+            long remain = item.getAfterSaleLockedQuantity() == null ? 0L
+                    : item.getAfterSaleLockedQuantity();
+            if (remain > 0) {
+                item.releaseAfterSale(remain);
+            }
+            lock.markReleased(now);
+            afterSaleLockRepository.update(lock);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * 从退款幂等键解析售后单号（{@code AFTERSALE-REFUND:{aftersaleNo}}），非售后键返回 null。
+     */
+    private String aftersaleNoOfRefundKey(String refundKey) {
+        if (refundKey == null) {
+            return null;
+        }
+        String prefix = "AFTERSALE-REFUND:";
+        if (!refundKey.startsWith(prefix)) {
+            return null;
+        }
+        String aftersaleNo = refundKey.substring(prefix.length()).trim();
+        return aftersaleNo.isEmpty() ? null : aftersaleNo;
     }
 
     /**
@@ -446,7 +540,43 @@ public class OrderCancelTxService {
             }
             refundOrder.markFailed(truncate(reason), LocalDateTime.now());
             refundOrderRepository.update(refundOrder);
+            appendRefundStatusEvent(refundOrder.getTenantId(), refundOrder.getShopId(),
+                    refundOrder.getOrderId(), refundOrderId, refundOrder.getRefundNo(), 4,
+                    refundOrder.getRefundAmount(), false);
         });
+    }
+
+    /**
+     * 退款状态变化事件（Outbox 同一事务写入，aftersale-service 消费推进售后退款进度）。
+     */
+    private void appendRefundStatusEvent(TradeOrder order, Long refundOrderId, String refundNo,
+                                         int refundStatus, long refundAmount, boolean fullyRefunded) {
+        appendRefundStatusEvent(order.getTenantId(), order.getShopId(), order.getId(), refundOrderId,
+                refundNo, refundStatus, refundAmount, fullyRefunded);
+    }
+
+    private void appendRefundStatusEvent(long tenantId, long shopId, Long orderId, Long refundOrderId,
+                                         String refundNo, int refundStatus, long refundAmount,
+                                         boolean fullyRefunded) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("tenantId", tenantId);
+        payload.put("shopId", shopId);
+        payload.put("orderId", orderId);
+        payload.put("refundOrderId", refundOrderId);
+        payload.put("refundNo", refundNo);
+        payload.put("refundStatus", refundStatus);
+        payload.put("refundAmount", refundAmount);
+        payload.put("fullyRefunded", fullyRefunded);
+        payload.put("occurredAtMillis", LocalDateTime.now()
+                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        try {
+            outboxRepository.save(OutboxMessage.refundStatusChanged(
+                    OutboxMessage.refundStatusChangedEventId(refundNo, refundStatus),
+                    tenantId, shopId, refundOrderId, objectMapper.writeValueAsString(payload)));
+        } catch (JsonProcessingException e) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_RPC_FAILED,
+                    Map.of("rule", "refund event serialize failed", "refundNo", String.valueOf(refundNo)));
+        }
     }
 
     /**
