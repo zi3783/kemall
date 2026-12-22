@@ -41,4 +41,30 @@ public interface AccountLedgerMapper extends BaseMapper<AccountLedgerPO> {
                                         @Param("shopId") long shopId,
                                         @Param("accountId") long accountId,
                                         @Param("limit") int limit);
+
+    /**
+     * 账户账本条数。
+     */
+    @Select("""
+            SELECT COUNT(*) FROM account_ledger
+            WHERE tenant_id = #{tenantId} AND shop_id = #{shopId} AND account_id = #{accountId}
+            """)
+    long countByAccount(@Param("tenantId") long tenantId,
+                        @Param("shopId") long shopId,
+                        @Param("accountId") long accountId);
+
+    /**
+     * 账户账本分页（时间倒序；idx_account_time）。
+     */
+    @Select("""
+            SELECT * FROM account_ledger
+            WHERE tenant_id = #{tenantId} AND shop_id = #{shopId} AND account_id = #{accountId}
+            ORDER BY created_at DESC, id DESC
+            LIMIT #{offset}, #{limit}
+            """)
+    List<AccountLedgerPO> pageByAccount(@Param("tenantId") long tenantId,
+                                        @Param("shopId") long shopId,
+                                        @Param("accountId") long accountId,
+                                        @Param("offset") int offset,
+                                        @Param("limit") int limit);
 }

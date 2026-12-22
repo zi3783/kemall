@@ -50,4 +50,45 @@ public interface AccountTransactionMapper extends BaseMapper<AccountTransactionP
                                              @Param("shopId") long shopId,
                                              @Param("accountId") long accountId,
                                              @Param("limit") int limit);
+
+    /**
+     * 账户流水条数。
+     */
+    @Select("""
+            SELECT COUNT(*) FROM account_transaction
+            WHERE tenant_id = #{tenantId} AND shop_id = #{shopId} AND account_id = #{accountId}
+            """)
+    long countByAccount(@Param("tenantId") long tenantId,
+                        @Param("shopId") long shopId,
+                        @Param("accountId") long accountId);
+
+    /**
+     * 账户流水分页（时间倒序；idx_account_time）。
+     */
+    @Select("""
+            SELECT * FROM account_transaction
+            WHERE tenant_id = #{tenantId} AND shop_id = #{shopId} AND account_id = #{accountId}
+            ORDER BY occurred_at DESC, id DESC
+            LIMIT #{offset}, #{limit}
+            """)
+    List<AccountTransactionPO> pageByAccount(@Param("tenantId") long tenantId,
+                                             @Param("shopId") long shopId,
+                                             @Param("accountId") long accountId,
+                                             @Param("offset") int offset,
+                                             @Param("limit") int limit);
+
+    /**
+     * 按业务单号查流水（idx_business，时间倒序）。
+     */
+    @Select("""
+            SELECT * FROM account_transaction
+            WHERE tenant_id = #{tenantId} AND business_type = #{businessType}
+              AND business_no = #{businessNo}
+            ORDER BY occurred_at DESC, id DESC
+            LIMIT #{limit}
+            """)
+    List<AccountTransactionPO> listByBusinessNo(@Param("tenantId") long tenantId,
+                                                @Param("businessType") String businessType,
+                                                @Param("businessNo") String businessNo,
+                                                @Param("limit") int limit);
 }

@@ -4,6 +4,7 @@ import com.kemall.account.account.domain.model.Account;
 import com.kemall.account.account.domain.model.AccountOwnerType;
 import com.kemall.account.account.domain.model.AccountType;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -36,4 +37,14 @@ public interface AccountRepository {
      */
     Optional<Account> findByOwner(long tenantId, long shopId, AccountOwnerType ownerType,
                                   long ownerId, AccountType accountType, String currency);
+
+    /**
+     * 分页查询（created_at 倒序，页大小由调用方限制 ≤ 100）。
+     */
+    List<Account> page(AccountQuery query, int offset, int limit);
+
+    /**
+     * 分页总数。
+     */
+    long count(AccountQuery query);
 }

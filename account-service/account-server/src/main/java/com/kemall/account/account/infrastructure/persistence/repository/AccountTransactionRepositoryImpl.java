@@ -62,6 +62,27 @@ public class AccountTransactionRepositoryImpl implements AccountTransactionRepos
                 .toList();
     }
 
+    @Override
+    public long countByAccount(long tenantId, long shopId, long accountId) {
+        return transactionMapper.countByAccount(tenantId, shopId, accountId);
+    }
+
+    @Override
+    public List<AccountTransaction> pageByAccount(long tenantId, long shopId, long accountId,
+                                                  int offset, int limit) {
+        return transactionMapper.pageByAccount(tenantId, shopId, accountId, offset, limit).stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<AccountTransaction> listByBusinessNo(long tenantId, String businessType,
+                                                     String businessNo, int limit) {
+        return transactionMapper.listByBusinessNo(tenantId, businessType, businessNo, limit).stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
     // ------------------------------------------------------------------
     // 映射
     // ------------------------------------------------------------------

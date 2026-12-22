@@ -27,6 +27,34 @@ spring:
       minimum-idle: 20
       connection-timeout: 3000
 
+  data:
+    redis:
+      host: ${ke.addr}
+      port: 6379
+      database: 0
+      timeout: 5s
+      lettuce:
+        pool:
+          max-active: 32
+          max-idle: 16
+          min-idle: 4
+
+  # Kafka：Outbox 投递账户事件（后续支付集成用于消费支付结果事件，手动 ack）
+  kafka:
+    bootstrap-servers: ${ke.addr:127.0.0.1}:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+    consumer:
+      group-id: account-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: manual
+
 kemall:
   security:
     # 复用 common-security 的 JWT 过滤器与默认 SecurityFilterChain
@@ -51,6 +79,25 @@ kemall:
 
 # 本服务所有表都没有 deleted 列：不配置 mybatis-plus.global-config.db-config.logic-delete-field，
 # 保持逻辑删除关闭（与其他业务服务一致）；实体也不标注 @TableLogic。
+
+account:
+  # 命令幂等（account_operation）：处理中记录超过该时长视为崩溃遗留，可被接管重试
+  operation:
+    takeover-after-seconds: 60
+
+  outbox:
+    # Outbox 扫描间隔（毫秒）与单批上限
+    dispatch-interval-millis: 30000
+    batch-size: 100
+    # 事务提交后立即投递 outbox（消除轮询延迟）
+    immediate-dispatch-enabled: true
+    # 投递失败最大重试次数（超过后置为 FAILED 并告警）
+    max-retry: 8
+    # 指数退避基数（秒）：10s / 30s / 1m / 2m / 5m 上限 5 分钟
+    retry-base-seconds: 10
+    retry-max-seconds: 300
+    # 待排查消息数量告警阈值（定时统计 status=FAILED）
+    failed-alert-threshold: 10
 
 # 接口文档（仅开发期，生产包已剔除依赖）
 knife4j:

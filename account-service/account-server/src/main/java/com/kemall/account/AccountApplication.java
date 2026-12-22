@@ -7,6 +7,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 import java.net.InetAddress;
 
@@ -15,9 +16,12 @@ import java.net.InetAddress;
  *
  * <p>Mapper 统一放在 {@code infrastructure.persistence.mapper} 包下并标注 {@link Mapper}，
  * 这里按包根 + 注解扫描，新增子域无需修改启动类。</p>
+ *
+ * <p>{@link EnableScheduling} 启用 Outbox 到期投递定时任务（账户事件对外投递）。</p>
  */
 @Slf4j
 @SpringBootApplication
+@EnableScheduling
 @MapperScan(basePackages = "com.kemall.account", annotationClass = Mapper.class)
 public class AccountApplication {
 

@@ -28,4 +28,21 @@ public interface AccountTransactionRepository {
      * 账户流水（时间倒序，limit 上限由调用方控制，批量约定 ≤ 100）。
      */
     List<AccountTransaction> listByAccount(long tenantId, long shopId, long accountId, int limit);
+
+    /**
+     * 账户流水条数。
+     */
+    long countByAccount(long tenantId, long shopId, long accountId);
+
+    /**
+     * 账户流水分页（时间倒序）。
+     */
+    List<AccountTransaction> pageByAccount(long tenantId, long shopId, long accountId,
+                                           int offset, int limit);
+
+    /**
+     * 按业务单号查流水（idx_business）。
+     */
+    List<AccountTransaction> listByBusinessNo(long tenantId, String businessType, String businessNo,
+                                              int limit);
 }

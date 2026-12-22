@@ -10,6 +10,7 @@ import com.kemall.account.account.infrastructure.persistence.mapper.AccountOpera
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
@@ -45,6 +46,29 @@ public class AccountOperationRepositoryImpl implements AccountOperationRepositor
                                                            String idempotencyKey) {
         return Optional.ofNullable(toDomain(operationMapper.findByIdempotencyKey(tenantId, shopId,
                 accountId, operationType.code(), idempotencyKey)));
+    }
+
+    @Override
+    public boolean tryTakeover(long id, LocalDateTime staleBefore, LocalDateTime now) {
+        return operationMapper.tryTakeover(id, staleBefore, now) > 0;
+    }
+
+    @Override
+    public boolean tryResumeFailed(long id, LocalDateTime now) {
+        return operationMapper.tryResumeFailed(id, now) > 0;
+    }
+
+    @Override
+    public void markSuccess(long id, Long transactionId, String resultCode, String resultMessage,
+                            String resultPayload, LocalDateTime completedAt) {
+        operationMapper.markSuccess(id, transactionId, resultCode, resultMessage, resultPayload,
+                completedAt);
+    }
+
+    @Override
+    public boolean markFailedIfProcessing(long id, String resultCode, String resultMessage,
+                                          LocalDateTime completedAt) {
+        return operationMapper.markFailedIfProcessing(id, resultCode, resultMessage, completedAt) > 0;
     }
 
     // ------------------------------------------------------------------

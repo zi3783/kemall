@@ -9,6 +9,7 @@ import com.kemall.account.account.domain.model.AccountOwnerType;
 import com.kemall.account.account.domain.model.AccountStatus;
 import com.kemall.account.account.domain.model.AccountType;
 import com.kemall.account.account.domain.model.Money;
+import com.kemall.account.account.domain.repository.AccountQuery;
 import com.kemall.account.account.domain.repository.AccountRepository;
 import com.kemall.account.account.infrastructure.persistence.entity.AccountPO;
 import com.kemall.account.account.infrastructure.persistence.mapper.AccountMapper;
@@ -16,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -84,6 +86,49 @@ public class AccountRepositoryImpl implements AccountRepository {
                 .eq(AccountPO::getOwnerId, ownerId)
                 .eq(AccountPO::getAccountType, accountType.code())
                 .eq(AccountPO::getCurrency, normalized))));
+    }
+
+    @Override
+    public List<Account> page(AccountQuery query, int offset, int limit) {
+        return accountMapper.selectList(wrapperOf(query)
+                        .orderByDesc(AccountPO::getCreatedAt)
+                        .orderByDesc(AccountPO::getId)
+                        .last("LIMIT " + Math.max(offset, 0) + ", " + Math.max(limit, 1)))
+                .stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
+    @Override
+    public long count(AccountQuery query) {
+        Long total = accountMapper.selectCount(wrapperOf(query));
+        return total == null ? 0L : total;
+    }
+
+    private LambdaQueryWrapper<AccountPO> wrapperOf(AccountQuery query) {
+        LambdaQueryWrapper<AccountPO> wrapper = new LambdaQueryWrapper<>();
+        if (query == null) {
+            return wrapper;
+        }
+        if (query.tenantId() != null) {
+            wrapper.eq(AccountPO::getTenantId, query.tenantId());
+        }
+        if (query.shopId() != null) {
+            wrapper.eq(AccountPO::getShopId, query.shopId());
+        }
+        if (query.ownerType() != null) {
+            wrapper.eq(AccountPO::getOwnerType, query.ownerType().code());
+        }
+        if (query.ownerId() != null) {
+            wrapper.eq(AccountPO::getOwnerId, query.ownerId());
+        }
+        if (query.accountType() != null) {
+            wrapper.eq(AccountPO::getAccountType, query.accountType().code());
+        }
+        if (query.status() != null) {
+            wrapper.eq(AccountPO::getStatus, query.status().code());
+        }
+        return wrapper;
     }
 
     // ------------------------------------------------------------------

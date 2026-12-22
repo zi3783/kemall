@@ -3,6 +3,7 @@ package com.kemall.account.account.domain.repository;
 import com.kemall.account.account.domain.model.AccountOperation;
 import com.kemall.account.account.domain.model.TransactionType;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
@@ -24,4 +25,26 @@ public interface AccountOperationRepository {
     Optional<AccountOperation> findByIdempotencyKey(long tenantId, long shopId, long accountId,
                                                     TransactionType operationType,
                                                     String idempotencyKey);
+
+    /**
+     * 接管超时未完成的处理中记录（刷新 created_at 作为接管租约）。
+     */
+    boolean tryTakeover(long id, LocalDateTime staleBefore, LocalDateTime now);
+
+    /**
+     * 接管明确失败记录以同键重试。
+     */
+    boolean tryResumeFailed(long id, LocalDateTime now);
+
+    /**
+     * 写入成功结论与重放快照（随调用方事务提交）。
+     */
+    void markSuccess(long id, Long transactionId, String resultCode, String resultMessage,
+                     String resultPayload, LocalDateTime completedAt);
+
+    /**
+     * 写入失败结论（仅处理中→失败，返回是否生效）。
+     */
+    boolean markFailedIfProcessing(long id, String resultCode, String resultMessage,
+                                   LocalDateTime completedAt);
 }

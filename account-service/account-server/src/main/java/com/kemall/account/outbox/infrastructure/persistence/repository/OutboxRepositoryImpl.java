@@ -9,10 +9,12 @@ import com.kemall.account.outbox.infrastructure.persistence.mapper.OutboxMessage
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 /**
- * Outbox 仓储实现（写入与业务同事务；投递扫描随第 5 阶段补齐）。
+ * Outbox 仓储实现（写入与业务同事务；投递状态迁移均为条件更新）。
  */
 @Repository
 @RequiredArgsConstructor
@@ -31,6 +33,41 @@ public class OutboxRepositoryImpl implements OutboxRepository {
     @Override
     public Optional<OutboxMessage> findById(long id) {
         return Optional.ofNullable(toDomain(outboxMapper.selectById(id)));
+    }
+
+    @Override
+    public List<OutboxMessage> scanDue(long lastId, int limit) {
+        return outboxMapper.scanDue(lastId, limit).stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    public void markPublished(long id, LocalDateTime publishedAt) {
+        outboxMapper.markPublished(id, publishedAt);
+    }
+
+    @Override
+    public void markRetry(long id, int retryCount, LocalDateTime nextRetryAt, String lastError) {
+        outboxMapper.markRetry(id, retryCount, nextRetryAt, lastError);
+    }
+
+    @Override
+    public void markFailed(long id, int retryCount, String lastError) {
+        outboxMapper.markFailed(id, retryCount, lastError);
+    }
+
+    @Override
+    public long countFailed() {
+        return outboxMapper.countFailed();
+    }
+
+    @Override
+    public List<OutboxMessage> pageFailed(int offset, int limit) {
+        return outboxMapper.pageFailed(offset, limit).stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    public boolean retryFailed(long id, LocalDateTime now) {
+        return outboxMapper.retryFailed(id, now) > 0;
     }
 
     // ------------------------------------------------------------------

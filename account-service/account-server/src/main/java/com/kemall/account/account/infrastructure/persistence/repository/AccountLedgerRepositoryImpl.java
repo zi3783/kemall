@@ -47,6 +47,19 @@ public class AccountLedgerRepositoryImpl implements AccountLedgerRepository {
                 .toList();
     }
 
+    @Override
+    public long countByAccount(long tenantId, long shopId, long accountId) {
+        return ledgerMapper.countByAccount(tenantId, shopId, accountId);
+    }
+
+    @Override
+    public List<AccountLedger> pageByAccount(long tenantId, long shopId, long accountId,
+                                             int offset, int limit) {
+        return ledgerMapper.pageByAccount(tenantId, shopId, accountId, offset, limit).stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
     // ------------------------------------------------------------------
     // 映射
     // ------------------------------------------------------------------

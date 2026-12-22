@@ -23,4 +23,15 @@ public interface AccountLedgerRepository {
      * 账户账本（时间倒序，limit 上限由调用方控制）。
      */
     List<AccountLedger> listByAccount(long tenantId, long shopId, long accountId, int limit);
+
+    /**
+     * 账户账本条数。
+     */
+    long countByAccount(long tenantId, long shopId, long accountId);
+
+    /**
+     * 账户账本分页（时间倒序）。
+     */
+    List<AccountLedger> pageByAccount(long tenantId, long shopId, long accountId,
+                                      int offset, int limit);
 }

@@ -1,0 +1,257 @@
+# 账户服务（account-service）
+
+## 1. 职责与端口
+
+account-service 是独立账户域服务：账户开户（消费者 / 店铺 / 租户 / 平台四类主体）、
+账户查询与余额查询、账户状态管理（冻结 / 解冻 / 关闭）、不可变资金账本与流水查询、
+资金命令幂等裁决、账户事件 Outbox 投递与失败排查。服务不直接对接支付通道，
+余额变动由后续资金命令接口（入金 / 出金 / 冻结 / 核销 / 解冻 / 退款 / 手工调整）驱动，
+本阶段交付账户主体能力与资金基础设施（幂等门闩、账本写入器、事件投递）。
+
+| 项 | 值 |
+| --- | --- |
+| HTTP 端口 | 8091 |
+| 应用名 | `account-service` |
+| 数据库 | `account_db`（`account-service/sql/account_db.sql`，测试数据 `account_test_data.sql`） |
+| Kafka group | `account-service`（Outbox 投递账户事件） |
+| 错误码段 | 53000（5301x 账户 / 5302x 幂等 / 5303x 交易 / 5304x 冻结 / 5305x 调整 / 5306x Outbox） |
+| 模块 | `account-api`（对外契约，Dubbo DTO 预留）、`account-server`（实现） |
+| 依赖中间件 | MySQL、Redis（Redisson 分布式锁 + 幂等键）、Kafka（事件投递） |
+
+代码分层：`account/domain`（账户聚合、状态机、金额值对象、仓储端口）→ `account/application`
+（开户、查询、状态管理、流水查询应用服务 + `AccountOperationGate` / `LedgerWriter` /
+`RequestHashes` / `IdempotencyKeys`）→ `account/infrastructure`（PO / Mapper / 仓储实现）→
+`account/controller`（HTTP 接口）→ `outbox`（事件写入、投递、重试、排查）。
+
+所有表**没有 `deleted` 列**，不配置逻辑删除。
+
+## 2. 数据模型
+
+| 表 | 说明 |
+| --- | --- |
+| `account` | 账户主表：归属（tenant/shop/owner_type/owner_id/account_type/currency）唯一；余额三字段恒满足 `total = available + frozen` 且非负 |
+| `account_operation` | 资金命令幂等记录：`uk(tenant, shop, account, operation_type, idempotency_key)` + `request_hash` |
+| `account_transaction` | 资金交易：金额恒 &gt; 0，方向由 `transaction_type` 表达；`uk_business_event` 支持业务事件级幂等 |
+| `account_freeze` | 冻结记录：V1 全额核销 / 全额解冻；冻结/核销/解冻交易号各自唯一 |
+| `account_ledger` | 不可变账本：一笔交易一条记录（`sequence_no=1`），记录余额快照，只追加 |
+| `account_adjustment` | 手工调整单：申请人与审批人必须不同，状态与审批/执行时间严格对应 |
+| `outbox_message` | 事务消息表：`uk_event_id`、`status + next_retry_at` 投递扫描、`aggregate_version` 排序去重 |
+
+### 2.1 账户状态机 `account.status`
+
+| status | 含义 | 资金能力 |
+| --- | --- | --- |
+| 1 | 正常 ACTIVE | 允许入金（充值 / 退款）与出金（扣款 / 冻结） |
+| 2 | 冻结 FROZEN | 禁止出金；仍允许入金 |
+| 3 | 已关闭 CLOSED | 终态，禁止一切资金变动 |
+
+合法迁移：`1 → 2`（冻结）、`2 → 1`（解冻）、`1/2 → 3`（关闭）。关闭要求
+`available_balance = frozen_balance = 0`（否则 53010）。重复迁移（如对已冻结账户再冻结）
+返回 53012。
+
+### 2.2 余额与账本不变式
+
+- 余额类字段（available / frozen / total / total_income / total_expense）恒 `>= 0`，
+  且 `total = available + frozen`：应用 `assertBalanceInvariant()` + 数据库 CHECK 双保险。
+- 发生额（交易金额 / 冻结金额 / 调整金额）恒 `> 0`，方向由类型表达，不用正负号。
+- 金额一律 `BIGINT` 最小货币单位（分），运算走 `Math.addExact` 语义，溢出即失败。
+- 账本增量允许正负，且 `total_delta = available_delta + frozen_delta`。
+
+| 交易类型 | 语义 | 可用增量 | 冻结增量 |
+| --- | --- | --- | --- |
+| 1 CREDIT | 入金 | `+amount` | 0 |
+| 2 DEBIT | 出金 | `-amount` | 0 |
+| 3 FREEZE | 冻结 | `-amount` | `+amount` |
+| 4 CAPTURE_FROZEN | 核销冻结 | 0 | `-amount` |
+| 5 RELEASE_FROZEN | 解冻 | `+amount` | `-amount` |
+| 6 REFUND_CREDIT | 退款入账 | `+amount` | 0 |
+| 7 ADJUSTMENT | 手工调整 | 按方向 | 0 |
+
+## 3. 幂等设计
+
+### 3.1 开户幂等（无幂等键）
+
+开户不需要 `Idempotency-Key`：`uk_account_owner(tenant, shop, owner_type, owner_id,
+account_type, currency)` 即天然幂等键。先按键查询，命中直接返回已有账户；并发插入由唯一键
+兜底，冲突后回查返回赢家账户（回查仍为空则 53020）。
+
+### 3.2 资金命令幂等（`AccountOperationGate`）
+
+作用域 `uk(tenant, shop, account, operation_type, idempotency_key)`，`Idempotency-Key`
+请求头必填、长度 ≤ 128；`request_hash` 为决定命令语义字段按固定顺序拼接后的 SHA-256。
+
+| 现存记录 | 裁决 | 行为 |
+| --- | --- | --- |
+| 同键同参 + 成功 | REPLAY | 直接返回 `result_payload` 中的首次结果 |
+| 同键同参 + 处理中，且 `created_at` 早于接管阈值 | RETRY | 原子刷新 `created_at` 认领后继续执行 |
+| 同键同参 + 处理中，仍在阈值内 | 拒绝 | 53023 处理中 |
+| 同键同参 + 明确失败 | RETRY | 立即重新认领执行 |
+| 同键异参 | 拒绝 | 53022 幂等冲突 |
+| 无记录 | PROCEED | 写入处理中占位（REQUIRES_NEW 独立提交） |
+
+`account_operation` 无租约列：处理中记录的 `created_at` 即最近一次认领时间，
+接管时刷新为当前时间；`tryTakeover` 条件更新保证并发接管只有一个请求成功。
+崩溃遗留最长等待 `account.operation.takeover-after-seconds`（默认 60s）后可被接管。
+
+结论写入：`markSuccess` 随业务事务提交（避免「幂等成功但账未落」的中间态）；
+`markFailed` 用 REQUIRES_NEW 独立落结论，且仅 `处理中 → 失败`，绝不覆盖并发赢家已写入的
+成功结论（保证该键后续可 REPLAY 而非永久失败循环）。
+
+### 3.3 业务事件幂等（B7：不建 Inbox 表）
+
+- 同一业务事件重复到达：`uk_business_event(tenant, shop, account, business_type,
+  business_event_no, transaction_type)` 保证只记一次账；重复到达时按该键回查既有交易并直接返回，
+  不再改余额。
+- 命令级重复到达：`account_operation` 的同键重放（见 3.2）。
+- 乱序：事件携带 `aggregate_version`（= 余额变动后的账户 `version`），消费端与账户当前
+  `version` 比较，小于等于当前版本的事件视为旧事件丢弃；同一账户的余额以最新版本为准。
+- 投递为 at-least-once（Outbox 崩溃窗口可能重发），因此下游必须按 `event_id` /
+  `business_event_no` 去重。
+
+## 4. 接口清单
+
+错误响应统一 `Result`，`code` 为 53000 段错误码。
+
+### 4.1 消费者端 `/v1/account/consumer/accounts`
+
+消费者访问令牌**不携带租户上下文**：`tenantId` 由调用方以查询参数传入并校验 `> 0`
+（否则 40001）；归属固定 `ownerType=USER`、`ownerId=userId`、`shopId=0`，详情与流水强校验归属，
+越权按「账户不存在」（53011）处理。
+
+| 方法 | 路径 | 参数 | 说明 |
+| --- | --- | --- | --- |
+| POST | `` | `tenantId`、body `{accountType, currency}` | 开立我的账户（已存在则幂等返回） |
+| GET | `` | `tenantId`、`accountType`/`status`/`page`/`size` | 我的账户分页 |
+| GET | `/{accountId}` | `tenantId` | 详情（含可用 / 冻结 / 总额、累计收支） |
+| GET | `/{accountId}/transactions` | `tenantId`、`page`/`size` | 我的账户流水（发生时间倒序） |
+
+### 4.2 店铺端 `/v1/account/shop/accounts`（强制店铺工作空间）
+
+作用域固定取 `tenantId + shopId`。开户支持店铺账户（`ownerType=2`，`ownerId=shopId`）
+与店铺内用户账户（`ownerType=1`，须传 `ownerId`）。
+
+| 方法 | 路径 | 权限码 | 说明 |
+| --- | --- | --- | --- |
+| POST | `` | `account:shop:account:open` | 开户（幂等） |
+| GET | `` | `account:shop:account:query` | 店铺账户分页（`ownerType`/`ownerId`/`accountType`/`status`） |
+| GET | `/{accountId}` | `account:shop:account:query` | 详情 |
+| GET | `/no/{accountNo}` | `account:shop:account:query` | 按账户号查询 |
+| POST | `/{accountId}/freeze` | `account:shop:account:manage` | 冻结（正常 → 冻结） |
+| POST | `/{accountId}/unfreeze` | `account:shop:account:manage` | 解冻（冻结 → 正常） |
+| POST | `/{accountId}/close` | `account:shop:account:manage` | 关闭（终态，余额须为零） |
+| GET | `/{accountId}/transactions` | `account:shop:account:query` | 账户流水分页 |
+| GET | `/{accountId}/ledger` | `account:shop:account:query` | 账户账本分页（余额快照） |
+| GET | `/transactions/{transactionNo}` | `account:shop:account:query` | 按交易号查流水 |
+| GET | `/transactions/by-business` | `account:shop:account:query` | 按 `businessType` + `businessNo` 反查流水（≤ 100 条） |
+
+### 4.3 租户端 `/v1/account/tenant/accounts`（强制租户工作空间）
+
+作用域固定 `tenantId` + `shopId=0`，归属固定 `ownerType=TENANT`、`ownerId=tenantId`。
+
+| 方法 | 路径 | 权限码 | 说明 |
+| --- | --- | --- | --- |
+| POST | `` | `account:tenant:account:open` | 开立租户账户（幂等） |
+| GET | `` | `account:tenant:account:query` | 租户维度账户分页 |
+| GET | `/{accountId}` | `account:tenant:account:query` | 详情 |
+| POST | `/{accountId}/freeze` / `/unfreeze` / `/close` | `account:tenant:account:manage` | 状态管理 |
+
+### 4.4 平台端 `/v1/account/platform/accounts`
+
+平台账户固定 `tenantId=0`、`shopId=0`、`ownerType=PLATFORM`、`ownerId=0`；列表可跨租户，
+详情与状态管理须显式传目标账户的 `tenantId`（`shopId` 默认 0）。
+
+| 方法 | 路径 | 权限码 | 说明 |
+| --- | --- | --- | --- |
+| POST | `` | `account:platform:account:open` | 开立平台账户（幂等） |
+| GET | `` | `account:platform:account:query` | 跨租户账户分页（`tenantId`/`shopId`/`ownerType`/`ownerId`/`accountType`/`status`） |
+| GET | `/{accountId}` | `account:platform:account:query` | 详情（`tenantId`、`shopId`） |
+| POST | `/{accountId}/freeze` / `/unfreeze` / `/close` | `account:platform:account:manage` | 状态管理 |
+| GET | `/{accountId}/transactions` | `account:platform:account:query` | 流水分页 |
+| GET | `/{accountId}/ledger` | `account:platform:account:query` | 账本分页 |
+
+### 4.5 平台 Outbox 排查 `/v1/account/platform/outbox`
+
+| 方法 | 路径 | 权限码 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/failed` | `account:platform:outbox:query` | 投递失败消息分页（id 倒序） |
+| POST | `/{id}/retry` | `account:platform:outbox:retry` | 人工重投（失败 → 待投递并立即投递） |
+
+## 5. 事件与 Outbox
+
+### 5.1 事件
+
+| 事件类型 | Topic | 触发 | aggregate_version |
+| --- | --- | --- | --- |
+| `ACCOUNT_OPENED` | `account-opened` | 开户成功（与账户同事务） | 0 |
+| `ACCOUNT_STATUS_CHANGED` | `account-status-changed` | 冻结 / 解冻 / 关闭 | 变更后的账户版本 |
+
+事件 ID：`ACCOUNT-OPENED:{accountNo}`、`ACCOUNT-STATUS-CHANGED:{accountNo}:{version}`，
+`uk_event_id` 兜底防重复写入。载荷字段：账户标识与归属、`accountType`、`currency`、`status`、
+`availableBalance`、`frozenBalance`、`totalBalance`、`version`；状态变更额外包含
+`fromStatus`、`toStatus`、`operatorId`、`occurredAt`。
+
+账户状态审计不落独立审计表：事件（`ACCOUNT_STATUS_CHANGED`）即对外审计流水，
+应用侧同步输出 `[ACCOUNT][AUDIT]` 操作日志（操作人、前后状态、版本）。
+
+### 5.2 投递
+
+- 业务写入与 outbox 同库同事务提交；事务提交后 `OutboxImmediateTrigger` 立即投递
+  （回滚不投递），定时任务（默认 30s）兜底补扫。
+- 多实例互斥：`outbox_message` 无租约列，定时任务与立即投递共享 Redisson 锁
+  `account:job:outbox-dispatch`，同一时刻只有一个派发者；发送为 at-least-once。
+- 失败重试：`retry_count + 1`，指数退避 `base × 2^(n-1)`（默认 10s 起，上限 300s，
+  由 `account.outbox.retry-base-seconds` / `retry-max-seconds` 控制）；达到
+  `account.outbox.max-retry`（默认 8）置为投递失败（status=2）并输出告警日志。
+- 失败消息数量 ≥ `account.outbox.failed-alert-threshold`（默认 10）时定时任务输出
+  `[ACCOUNT][OUTBOX][ALERT]` 告警；人工重投接口把消息重置为待投递并立即投递。
+
+### 5.3 关键配置
+
+```yaml
+account:
+  operation:
+    takeover-after-seconds: 60
+  outbox:
+    dispatch-interval-millis: 30000
+    batch-size: 100
+    immediate-dispatch-enabled: true
+    max-retry: 8
+    retry-base-seconds: 10
+    retry-max-seconds: 300
+    failed-alert-threshold: 10
+```
+
+## 6. 错误码（53000 段）
+
+| 错误码 | 消息 | HTTP | 场景 |
+| --- | --- | --- | --- |
+| 53010 | 账户可用余额或冻结金额不为零，不允许关闭 | 409 | 关闭账户校验 |
+| 53011 | 账户不存在 | 404 | 查询 / 详情越权（消费者按不存在处理） |
+| 53012 | 账户当前状态不允许该操作 | 409 | 非法状态迁移 |
+| 53013 | 账户归属类型不合法 | 400 | `ownerType` 非法或 `ownerId` 缺失 |
+| 53014 | 账户类型不合法 | 400 | `accountType` 非法 |
+| 53015 | 币种不合法 | 400 | 非 ISO 4217 三位大写或跨币种运算 |
+| 53016 | 金额不合法 | 400 | 非正发生额 / 负余额 |
+| 53017 | 账户可用余额不足 | 409 | 出金 / 冻结余额不足 |
+| 53018 | 账户余额守恒校验失败 | 500 | 余额或账本不变式被破坏 |
+| 53019 | 账户已被并发修改，请重试 | 409 | 乐观锁版本冲突 |
+| 53020 | 开户并发冲突，请重试 | 409 | 唯一键冲突且回查不到账户 |
+| 53021 | 资金操作状态不合法 | 409 | 幂等记录状态非法 |
+| 53022 | 幂等键重复但请求参数不一致 | 409 | 同键异参 |
+| 53023 | 相同幂等键的请求正在处理中 | 409 | 处理中或接管竞争失败 |
+| 53024 | 缺少幂等键（Idempotency-Key） | 400 | 请求头缺失 |
+| 53025 | 幂等键不合法（长度须 ≤ 128） | 400 | 请求头超长 |
+| 53031 / 53032 | 交易类型 / 状态不合法 | 400 | 编解码失败 |
+| 53041 | 冻结记录当前状态不允许该操作 | 409 | 终态冻结记录复用 |
+| 53051 / 53052 | 调整方向 / 状态不合法 | 400 / 409 | 手工调整单 |
+| 53061 | Outbox 消息状态不合法 | 500 | 状态编解码失败 |
+| 53062 | Outbox 消息不存在 | 404 | 重投消息不存在 |
+| 53063 | Outbox 消息当前状态不允许重投 | 409 | 非失败消息重投 |
+| 53064 | Outbox 事件载荷序列化失败 | 500 | 载荷写入失败 |
+
+## 7. 测试数据
+
+`account-service/sql/account_test_data.sql` 覆盖：四类归属主体账户、正常 / 冻结 / 已关闭状态、
+连续三笔余额变动（入金 → 冻结 → 退款入账，余额与账本快照一致）、冻结记录、命令幂等三种结论
+（成功 / 处理中超时遗留 / 明确失败）、待审批调整单，以及 Outbox 四种状态
+（已投递 / 到期待投递 / 未到期待投递 / 失败待重投）。脚本可重复执行（先按依赖顺序清理）。

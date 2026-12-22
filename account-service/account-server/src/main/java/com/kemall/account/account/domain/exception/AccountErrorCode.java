@@ -11,6 +11,7 @@ import com.kemall.common.contract.error.ErrorCode;
 public enum AccountErrorCode implements ErrorCode {
 
     // 账户 5301x
+    ACCOUNT_CLOSE_BALANCE_NOT_ZERO(53010, "账户可用余额或冻结金额不为零，不允许关闭", 409),
     ACCOUNT_NOT_FOUND(53011, "账户不存在", 404),
     ACCOUNT_STATUS_INVALID(53012, "账户当前状态不允许该操作", 409),
     ACCOUNT_OWNER_TYPE_INVALID(53013, "账户归属类型不合法", 400),
@@ -22,9 +23,12 @@ public enum AccountErrorCode implements ErrorCode {
     ACCOUNT_VERSION_CONFLICT(53019, "账户已被并发修改，请重试", 409),
 
     // 资金操作与幂等 5302x
+    ACCOUNT_OPEN_CONFLICT(53020, "开户并发冲突，请重试", 409),
     OPERATION_STATUS_INVALID(53021, "资金操作状态不合法", 409),
     IDEMPOTENCY_CONFLICT(53022, "幂等键重复但请求参数不一致", 409),
     OPERATION_IN_PROGRESS(53023, "相同幂等键的请求正在处理中，请稍后重试", 409),
+    IDEMPOTENCY_KEY_REQUIRED(53024, "缺少幂等键（Idempotency-Key）", 400),
+    IDEMPOTENCY_KEY_INVALID(53025, "幂等键不合法（长度须 ≤ 128）", 400),
 
     // 资金交易 5303x
     TRANSACTION_TYPE_INVALID(53031, "资金交易类型不合法", 400),
@@ -39,6 +43,9 @@ public enum AccountErrorCode implements ErrorCode {
 
     // Outbox 5306x
     OUTBOX_STATUS_INVALID(53061, "Outbox 消息状态不合法", 500),
+    OUTBOX_NOT_FOUND(53062, "Outbox 消息不存在", 404),
+    OUTBOX_RETRY_INVALID(53063, "Outbox 消息当前状态不允许重投", 409),
+    OUTBOX_PAYLOAD_INVALID(53064, "Outbox 事件载荷序列化失败", 500),
     ;
 
     private final int code;

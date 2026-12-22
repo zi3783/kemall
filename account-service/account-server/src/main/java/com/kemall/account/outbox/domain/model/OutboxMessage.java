@@ -23,6 +23,18 @@ public class OutboxMessage {
     /** 聚合类型固定为账户 */
     public static final String AGGREGATE_TYPE_ACCOUNT = "ACCOUNT";
 
+    /** 事件类型：账户已开户 */
+    public static final String EVENT_ACCOUNT_OPENED = "ACCOUNT_OPENED";
+
+    /** 事件类型：账户状态变更（冻结/解冻/关闭） */
+    public static final String EVENT_ACCOUNT_STATUS_CHANGED = "ACCOUNT_STATUS_CHANGED";
+
+    /** 事件 ID 前缀：开户 */
+    public static final String EVENT_ID_PREFIX_OPENED = "ACCOUNT-OPENED:";
+
+    /** 事件 ID 前缀：状态变更 */
+    public static final String EVENT_ID_PREFIX_STATUS_CHANGED = "ACCOUNT-STATUS-CHANGED:";
+
     private Long id;
 
     private long tenantId;
