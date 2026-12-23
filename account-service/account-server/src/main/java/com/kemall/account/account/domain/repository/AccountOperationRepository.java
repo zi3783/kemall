@@ -27,6 +27,12 @@ public interface AccountOperationRepository {
                                                     String idempotencyKey);
 
     /**
+     * 按幂等键查最近一条操作（不含命令类型，结果查询接口用）。
+     */
+    Optional<AccountOperation> findLatestByKey(long tenantId, long shopId, long accountId,
+                                               String idempotencyKey);
+
+    /**
      * 接管超时未完成的处理中记录（刷新 created_at 作为接管租约）。
      */
     boolean tryTakeover(long id, LocalDateTime staleBefore, LocalDateTime now);

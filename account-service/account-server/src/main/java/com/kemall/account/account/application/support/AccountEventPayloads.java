@@ -40,6 +40,27 @@ public final class AccountEventPayloads {
         return payload;
     }
 
+    /**
+     * 账户余额变更（交易完成后调用：账户余额快照取变动后值）。
+     */
+    public static Map<String, Object> balanceChanged(Account accountAfter,
+                                                     com.kemall.account.account.domain.model.AccountTransaction transaction,
+                                                     long availableDelta, long frozenDelta, long totalDelta) {
+        Map<String, Object> payload = base(accountAfter);
+        payload.put("transactionId", transaction.getId());
+        payload.put("transactionNo", transaction.getTransactionNo());
+        payload.put("transactionType", transaction.getTransactionType().code());
+        payload.put("amount", transaction.getAmount());
+        payload.put("businessType", transaction.getBusinessType());
+        payload.put("businessNo", transaction.getBusinessNo());
+        payload.put("businessEventNo", transaction.getBusinessEventNo());
+        payload.put("availableDelta", availableDelta);
+        payload.put("frozenDelta", frozenDelta);
+        payload.put("totalDelta", totalDelta);
+        payload.put("occurredAt", transaction.getOccurredAt());
+        return payload;
+    }
+
     private static Map<String, Object> base(Account account) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("accountId", account.getId());

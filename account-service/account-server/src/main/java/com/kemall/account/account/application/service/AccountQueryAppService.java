@@ -1,5 +1,6 @@
 package com.kemall.account.account.application.service;
 
+import com.kemall.account.account.application.support.AccountOwnershipGuard;
 import com.kemall.account.account.controller.dto.AccountPageResp;
 import com.kemall.account.account.controller.dto.AccountResp;
 import com.kemall.account.account.domain.exception.AccountBusinessException;
@@ -41,9 +42,7 @@ public class AccountQueryAppService {
 
     public AccountResp consumerDetail(long tenantId, long accountId, long userId) {
         Account account = findOrThrow(tenantId, 0L, accountId);
-        if (account.getOwnerType() != AccountOwnerType.USER || account.getOwnerId() != userId) {
-            throw notFound(accountId);
-        }
+        AccountOwnershipGuard.requireConsumerOwned(account, userId);
         return AccountResp.from(account);
     }
 

@@ -71,49 +71,7 @@ CREATE TABLE account
 
 
 -- ============================================================
--- 2. account_operation
--- Idempotency operation record
---
--- Same key + same hash:
--- Return original result.
---
--- Same key + different hash:
--- Reject as idempotency conflict.
---
--- Idempotency scope:
--- tenant + shop + account + operation_type + idempotency_key
--- ============================================================
-
-CREATE TABLE account_operation
-(
-    id BIGINT NOT NULL COMMENT 'Operation ID',
-    tenant_id BIGINT NOT NULL DEFAULT 0,
-    shop_id BIGINT NOT NULL DEFAULT 0,
-    account_id BIGINT NOT NULL COMMENT 'Account ID',
-    operation_type TINYINT NOT NULL COMMENT '1 Credit 2 Debit 3 Freeze 4 Capture 5 Release 6 Refund 7 Adjustment',
-    idempotency_key VARCHAR(128) NOT NULL COMMENT 'Idempotency key',
-    request_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'SHA256 request hash',
-    status TINYINT NOT NULL DEFAULT 0 COMMENT '0 Processing 1 Success 2 Failed',
-    transaction_id BIGINT DEFAULT NULL COMMENT 'Related transaction ID',
-    result_code VARCHAR(64) DEFAULT NULL,
-    result_message VARCHAR(512) DEFAULT NULL,
-    result_payload JSON DEFAULT NULL COMMENT 'Operation result snapshot',
-    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
-    completed_at DATETIME(3) DEFAULT NULL,
-    PRIMARY KEY(id),
-    UNIQUE KEY uk_operation_idempotency(tenant_id, shop_id, account_id, operation_type, idempotency_key),
-    KEY idx_account_created(tenant_id, shop_id, account_id, created_at),
-    KEY idx_operation_transaction(tenant_id, shop_id, account_id, transaction_id),
-    CONSTRAINT fk_account_operation_account FOREIGN KEY(tenant_id, shop_id, account_id) REFERENCES account(tenant_id, shop_id, id),
-    CONSTRAINT fk_account_operation_transaction FOREIGN KEY(tenant_id, shop_id, account_id, transaction_id) REFERENCES account_transaction(tenant_id, shop_id, account_id, id),
-    CONSTRAINT chk_account_operation_type CHECK (operation_type IN (1, 2, 3, 4, 5, 6, 7)),
-    CONSTRAINT chk_account_operation_status CHECK (status IN (0, 1, 2)),
-    CONSTRAINT chk_account_operation_completion CHECK ((status = 0 AND completed_at IS NULL) OR (status IN (1, 2) AND completed_at IS NOT NULL))
-) ENGINE = InnoDB COMMENT = 'Account idempotency operation record';
-
-
--- ============================================================
--- 3. account_transaction
+-- 2. account_transaction
 -- Financial transaction
 --
 -- Transaction types:
@@ -163,6 +121,48 @@ CREATE TABLE account_transaction
     CONSTRAINT chk_account_transaction_amount CHECK (amount > 0),
     CONSTRAINT chk_account_transaction_status CHECK (status IN (1, 2))
 ) ENGINE = InnoDB COMMENT = 'Account financial transaction';
+
+
+-- ============================================================
+-- 3. account_operation
+-- Idempotency operation record
+--
+-- Same key + same hash:
+-- Return original result.
+--
+-- Same key + different hash:
+-- Reject as idempotency conflict.
+--
+-- Idempotency scope:
+-- tenant + shop + account + operation_type + idempotency_key
+-- ============================================================
+
+CREATE TABLE account_operation
+    (
+    id BIGINT NOT NULL COMMENT 'Operation ID',
+    tenant_id BIGINT NOT NULL DEFAULT 0,
+    shop_id BIGINT NOT NULL DEFAULT 0,
+    account_id BIGINT NOT NULL COMMENT 'Account ID',
+    operation_type TINYINT NOT NULL COMMENT '1 Credit 2 Debit 3 Freeze 4 Capture 5 Release 6 Refund 7 Adjustment',
+    idempotency_key VARCHAR(128) NOT NULL COMMENT 'Idempotency key',
+    request_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'SHA256 request hash',
+    status TINYINT NOT NULL DEFAULT 0 COMMENT '0 Processing 1 Success 2 Failed',
+    transaction_id BIGINT DEFAULT NULL COMMENT 'Related transaction ID',
+    result_code VARCHAR(64) DEFAULT NULL,
+    result_message VARCHAR(512) DEFAULT NULL,
+    result_payload JSON DEFAULT NULL COMMENT 'Operation result snapshot',
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
+    completed_at DATETIME(3) DEFAULT NULL,
+    PRIMARY KEY(id),
+    UNIQUE KEY uk_operation_idempotency(tenant_id, shop_id, account_id, operation_type, idempotency_key),
+    KEY idx_account_created(tenant_id, shop_id, account_id, created_at),
+    KEY idx_operation_transaction(tenant_id, shop_id, account_id, transaction_id),
+    CONSTRAINT fk_account_operation_account FOREIGN KEY(tenant_id, shop_id, account_id) REFERENCES account(tenant_id, shop_id, id),
+    CONSTRAINT fk_account_operation_transaction FOREIGN KEY(tenant_id, shop_id, account_id, transaction_id) REFERENCES account_transaction(tenant_id, shop_id, account_id, id),
+    CONSTRAINT chk_account_operation_type CHECK (operation_type IN (1, 2, 3, 4, 5, 6, 7)),
+    CONSTRAINT chk_account_operation_status CHECK (status IN (0, 1, 2)),
+    CONSTRAINT chk_account_operation_completion CHECK ((status = 0 AND completed_at IS NULL) OR (status IN (1, 2) AND completed_at IS NOT NULL))
+    ) ENGINE = InnoDB COMMENT = 'Account idempotency operation record';
 
 
 -- ============================================================

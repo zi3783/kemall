@@ -34,6 +34,22 @@ public interface AccountOperationMapper extends BaseMapper<AccountOperationPO> {
                                             @Param("idempotencyKey") String idempotencyKey);
 
     /**
+     * 按幂等键查最近一条操作（不含命令类型，用于结果查询接口；
+     * 命中 uk_operation_idempotency 前缀索引）。
+     */
+    @Select("""
+            SELECT * FROM account_operation
+            WHERE tenant_id = #{tenantId} AND shop_id = #{shopId} AND account_id = #{accountId}
+              AND idempotency_key = #{idempotencyKey}
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """)
+    AccountOperationPO findLatestByKey(@Param("tenantId") long tenantId,
+                                       @Param("shopId") long shopId,
+                                       @Param("accountId") long accountId,
+                                       @Param("idempotencyKey") String idempotencyKey);
+
+    /**
      * 接管崩溃遗留的处理中占位：刷新 created_at 作为接管租约
      * （表无租约列，处理中记录的 created_at 即最近一次认领时间）。
      *

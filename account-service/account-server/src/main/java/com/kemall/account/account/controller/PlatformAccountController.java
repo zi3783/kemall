@@ -1,14 +1,29 @@
 package com.kemall.account.account.controller;
 
+import com.kemall.account.account.application.dto.AdjustmentResp;
+import com.kemall.account.account.application.dto.ApplyAdjustmentCommand;
+import com.kemall.account.account.application.dto.FreezeSettleCommand;
+import com.kemall.account.account.application.dto.FundCommand;
+import com.kemall.account.account.application.dto.FundCommandResp;
+import com.kemall.account.account.application.service.AccountAdjustmentAppService;
 import com.kemall.account.account.application.service.AccountFlowQueryAppService;
+import com.kemall.account.account.application.service.AccountFundCommandAppService;
 import com.kemall.account.account.application.service.AccountManagementAppService;
 import com.kemall.account.account.application.service.AccountOpenAppService;
+import com.kemall.account.account.application.service.AccountOperationQueryAppService;
 import com.kemall.account.account.application.service.AccountQueryAppService;
+import com.kemall.account.account.application.support.AccountOwnershipGuard;
+import com.kemall.account.account.application.support.IdempotencyKeys;
 import com.kemall.account.account.controller.dto.AccountLedgerPageResp;
 import com.kemall.account.account.controller.dto.AccountOpenReq;
+import com.kemall.account.account.controller.dto.AccountOperationResp;
 import com.kemall.account.account.controller.dto.AccountPageResp;
 import com.kemall.account.account.controller.dto.AccountResp;
 import com.kemall.account.account.controller.dto.AccountTransactionPageResp;
+import com.kemall.account.account.controller.dto.AdjustmentApproveReq;
+import com.kemall.account.account.controller.dto.FreezeSettleReq;
+import com.kemall.account.account.controller.dto.FundCmdReq;
+import com.kemall.account.account.domain.model.Account;
 import com.kemall.account.account.domain.model.AccountOwnerType;
 import com.kemall.account.account.domain.model.AccountType;
 import com.kemall.common.contract.result.Result;
@@ -21,6 +36,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -44,6 +60,12 @@ public class PlatformAccountController {
     private final AccountManagementAppService accountManagementAppService;
 
     private final AccountFlowQueryAppService accountFlowQueryAppService;
+
+    private final AccountFundCommandAppService accountFundCommandAppService;
+
+    private final AccountAdjustmentAppService accountAdjustmentAppService;
+
+    private final AccountOperationQueryAppService accountOperationQueryAppService;
 
     @Operation(summary = "开立平台账户（已存在则幂等返回）")
     @PreAuthorize("hasAuthority('account:platform:account:open')")
@@ -129,5 +151,146 @@ public class PlatformAccountController {
                                                 @RequestParam(required = false) Integer size) {
         return Result.success(accountFlowQueryAppService.platformLedger(tenantId, shopId,
                 accountId, page, size));
+    }
+
+    // ------------------------------------------------------------------
+    // 资金命令（tenantId/shopId 显式传参定位目标账户；幂等键走 Idempotency-Key 头）
+    // ------------------------------------------------------------------
+
+    @Operation(summary = "充值入账（幂等）")
+    @PreAuthorize("hasAuthority('account:platform:account:manage')")
+    @PostMapping("/{accountId}/recharge")
+    public Result<FundCommandResp> recharge(@PathVariable long accountId,
+                                            @RequestParam long tenantId,
+                                            @RequestParam(defaultValue = "0") long shopId,
+                                            @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                            @RequestBody FundCmdReq req) {
+        return Result.success(accountFundCommandAppService.recharge(
+                toFundCommand(tenantId, shopId, accountId, req, idempotencyKey),
+                account -> requireScoped(account, tenantId)));
+    }
+
+    @Operation(summary = "余额扣款（仅正常账户）")
+    @PreAuthorize("hasAuthority('account:platform:account:manage')")
+    @PostMapping("/{accountId}/debit")
+    public Result<FundCommandResp> debit(@PathVariable long accountId,
+                                         @RequestParam long tenantId,
+                                         @RequestParam(defaultValue = "0") long shopId,
+                                         @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                         @RequestBody FundCmdReq req) {
+        return Result.success(accountFundCommandAppService.debit(
+                toFundCommand(tenantId, shopId, accountId, req, idempotencyKey),
+                account -> requireScoped(account, tenantId)));
+    }
+
+    @Operation(summary = "余额冻结（同业务单唯一在途冻结）")
+    @PreAuthorize("hasAuthority('account:platform:account:manage')")
+    @PostMapping("/{accountId}/freeze/balance")
+    public Result<FundCommandResp> freezeBalance(@PathVariable long accountId,
+                                          @RequestParam long tenantId,
+                                          @RequestParam(defaultValue = "0") long shopId,
+                                          @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                          @RequestBody FundCmdReq req) {
+        return Result.success(accountFundCommandAppService.freeze(
+                toFundCommand(tenantId, shopId, accountId, req, idempotencyKey),
+                account -> requireScoped(account, tenantId)));
+    }
+
+    @Operation(summary = "退款入账（幂等）")
+    @PreAuthorize("hasAuthority('account:platform:account:manage')")
+    @PostMapping("/{accountId}/refund")
+    public Result<FundCommandResp> refund(@PathVariable long accountId,
+                                          @RequestParam long tenantId,
+                                          @RequestParam(defaultValue = "0") long shopId,
+                                          @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                          @RequestBody FundCmdReq req) {
+        return Result.success(accountFundCommandAppService.refund(
+                toFundCommand(tenantId, shopId, accountId, req, idempotencyKey),
+                account -> requireScoped(account, tenantId)));
+    }
+
+    @Operation(summary = "冻结资金核销（V1 全额）")
+    @PreAuthorize("hasAuthority('account:platform:account:manage')")
+    @PostMapping("/{accountId}/freeze/capture")
+    public Result<FundCommandResp> capture(@PathVariable long accountId,
+                                           @RequestParam long tenantId,
+                                           @RequestParam(defaultValue = "0") long shopId,
+                                           @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                           @RequestBody FreezeSettleReq req) {
+        return Result.success(accountFundCommandAppService.captureFreeze(
+                new FreezeSettleCommand(tenantId, shopId, accountId, req.businessType(),
+                        req.businessNo(), req.businessEventNo(), req.remark(), idempotencyKey),
+                account -> requireScoped(account, tenantId)));
+    }
+
+    @Operation(summary = "冻结资金解冻（V1 全额）")
+    @PreAuthorize("hasAuthority('account:platform:account:manage')")
+    @PostMapping("/{accountId}/freeze/release")
+    public Result<FundCommandResp> release(@PathVariable long accountId,
+                                           @RequestParam long tenantId,
+                                           @RequestParam(defaultValue = "0") long shopId,
+                                           @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                           @RequestBody FreezeSettleReq req) {
+        return Result.success(accountFundCommandAppService.releaseFreeze(
+                new FreezeSettleCommand(tenantId, shopId, accountId, req.businessType(),
+                        req.businessNo(), req.businessEventNo(), req.remark(), idempotencyKey),
+                account -> requireScoped(account, tenantId)));
+    }
+
+    @Operation(summary = "按幂等键查资金操作结果（只读）")
+    @PreAuthorize("hasAuthority('account:platform:account:query')")
+    @GetMapping("/{accountId}/operations/{idempotencyKey}")
+    public Result<AccountOperationResp> operation(@PathVariable long accountId,
+                                                  @RequestParam long tenantId,
+                                                  @RequestParam(defaultValue = "0") long shopId,
+                                                  @PathVariable String idempotencyKey) {
+        return Result.success(accountOperationQueryAppService.byKey(tenantId, shopId, accountId,
+                idempotencyKey, account -> requireScoped(account, tenantId)));
+    }
+
+    // ------------------------------------------------------------------
+    // 调账审批 / 执行（仅平台）
+    // ------------------------------------------------------------------
+
+    @Operation(summary = "调账审批（通过/拒绝；申请人不能审批自己的单）")
+    @PreAuthorize("hasAuthority('account:platform:adjustment:approve')")
+    @PostMapping("/adjustments/{adjustmentId}/approve")
+    public Result<AdjustmentResp> approve(@PathVariable long adjustmentId,
+                                          @RequestParam long tenantId,
+                                          @RequestParam(defaultValue = "0") long shopId,
+                                          @RequestBody AdjustmentApproveReq req) {
+        return Result.success(accountAdjustmentAppService.approve(tenantId, shopId, adjustmentId,
+                UserContext.required().getUserId(), req.approved(), req.approvalRemark()));
+    }
+
+    @Operation(summary = "调账执行（仅已通过单；产生 ADJUSTMENT 交易，终态后幂等返回）")
+    @PreAuthorize("hasAuthority('account:platform:adjustment:execute')")
+    @PostMapping("/adjustments/{adjustmentId}/execute")
+    public Result<AdjustmentResp> execute(@PathVariable long adjustmentId,
+                                          @RequestParam long tenantId,
+                                          @RequestParam(defaultValue = "0") long shopId) {
+        return Result.success(accountAdjustmentAppService.execute(tenantId, shopId, adjustmentId));
+    }
+
+    @Operation(summary = "调整单列表（时间倒序，最多 100 条）")
+    @PreAuthorize("hasAuthority('account:platform:account:query')")
+    @GetMapping("/{accountId}/adjustments")
+    public Result<java.util.List<AdjustmentResp>> adjustments(@PathVariable long accountId,
+                                                              @RequestParam long tenantId,
+                                                              @RequestParam(defaultValue = "0") long shopId,
+                                                              @RequestParam(required = false) Integer status) {
+        return Result.success(accountAdjustmentAppService.listByAccount(tenantId, shopId, accountId,
+                status, account -> requireScoped(account, tenantId)));
+    }
+
+    private void requireScoped(Account account, long tenantId) {
+        AccountOwnershipGuard.requireTenantScoped(account, tenantId);
+    }
+
+    private FundCommand toFundCommand(long tenantId, long shopId, long accountId, FundCmdReq req,
+                                      String idempotencyKey) {
+        return new FundCommand(tenantId, shopId, accountId, req.amount(), req.currency(),
+                req.businessType(), req.businessNo(), req.businessEventNo(), req.businessRefId(),
+                req.remark(), idempotencyKey);
     }
 }

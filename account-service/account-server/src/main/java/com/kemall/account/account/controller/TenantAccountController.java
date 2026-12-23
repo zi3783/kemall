@@ -1,11 +1,17 @@
 package com.kemall.account.account.controller;
 
+import com.kemall.account.account.application.dto.AdjustmentResp;
+import com.kemall.account.account.application.dto.ApplyAdjustmentCommand;
+import com.kemall.account.account.application.service.AccountAdjustmentAppService;
 import com.kemall.account.account.application.service.AccountManagementAppService;
 import com.kemall.account.account.application.service.AccountOpenAppService;
 import com.kemall.account.account.application.service.AccountQueryAppService;
+import com.kemall.account.account.application.support.AccountOwnershipGuard;
 import com.kemall.account.account.controller.dto.AccountOpenReq;
 import com.kemall.account.account.controller.dto.AccountPageResp;
 import com.kemall.account.account.controller.dto.AccountResp;
+import com.kemall.account.account.controller.dto.AdjustmentApplyReq;
+import com.kemall.account.account.domain.model.Account;
 import com.kemall.account.account.domain.model.AccountOwnerType;
 import com.kemall.account.account.domain.model.AccountType;
 import com.kemall.common.contract.error.BusinessException;
@@ -42,6 +48,8 @@ public class TenantAccountController {
     private final AccountQueryAppService accountQueryAppService;
 
     private final AccountManagementAppService accountManagementAppService;
+
+    private final AccountAdjustmentAppService accountAdjustmentAppService;
 
     @Operation(summary = "开立租户账户（已存在则幂等返回）")
     @PreAuthorize("hasAuthority('account:tenant:account:open')")
@@ -94,6 +102,29 @@ public class TenantAccountController {
     public Result<AccountResp> close(@PathVariable long accountId) {
         return Result.success(accountManagementAppService.close(requireTenant(), 0L, accountId,
                 UserContext.currentUserId()));
+    }
+
+    @Operation(summary = "调账申请（建单待审批，审批/执行在平台端）")
+    @PreAuthorize("hasAuthority('account:tenant:adjustment:apply')")
+    @PostMapping("/{accountId}/adjustments")
+    public Result<AdjustmentResp> applyAdjustment(@PathVariable long accountId,
+                                                  @RequestBody AdjustmentApplyReq req) {
+        long tenantId = requireTenant();
+        return Result.success(accountAdjustmentAppService.apply(
+                new ApplyAdjustmentCommand(tenantId, 0L, accountId, req.adjustmentType(),
+                        req.amount(), req.reasonCode(), req.reasonDesc(),
+                        UserContext.currentUserId()),
+                account -> AccountOwnershipGuard.requireTenantScoped(account, tenantId)));
+    }
+
+    @Operation(summary = "调整单列表（时间倒序，最多 100 条）")
+    @PreAuthorize("hasAuthority('account:tenant:account:query')")
+    @GetMapping("/{accountId}/adjustments")
+    public Result<java.util.List<AdjustmentResp>> adjustments(@PathVariable long accountId,
+                                                              @RequestParam(required = false) Integer status) {
+        long tenantId = requireTenant();
+        return Result.success(accountAdjustmentAppService.listByAccount(tenantId, 0L, accountId,
+                status, account -> AccountOwnershipGuard.requireTenantScoped(account, tenantId)));
     }
 
     private long requireTenant() {

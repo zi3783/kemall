@@ -34,6 +34,9 @@ public class OutboxDispatchService {
     /** 账户状态变更事件 topic */
     public static final String TOPIC_ACCOUNT_STATUS_CHANGED = "account-status-changed";
 
+    /** 账户余额变更事件 topic */
+    public static final String TOPIC_ACCOUNT_BALANCE_CHANGED = "account-balance-changed";
+
     /** 单条发送等待 broker 确认的超时（秒） */
     private static final long SEND_TIMEOUT_SECONDS = 10L;
 
@@ -153,6 +156,7 @@ public class OutboxDispatchService {
         return switch (eventType) {
             case OutboxMessage.EVENT_ACCOUNT_OPENED -> TOPIC_ACCOUNT_OPENED;
             case OutboxMessage.EVENT_ACCOUNT_STATUS_CHANGED -> TOPIC_ACCOUNT_STATUS_CHANGED;
+            case OutboxMessage.EVENT_ACCOUNT_BALANCE_CHANGED -> TOPIC_ACCOUNT_BALANCE_CHANGED;
             default -> throw new IllegalArgumentException("未注册的事件类型: " + eventType);
         };
     }

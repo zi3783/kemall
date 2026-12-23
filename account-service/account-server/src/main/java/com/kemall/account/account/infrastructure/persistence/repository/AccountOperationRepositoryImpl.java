@@ -49,6 +49,13 @@ public class AccountOperationRepositoryImpl implements AccountOperationRepositor
     }
 
     @Override
+    public Optional<AccountOperation> findLatestByKey(long tenantId, long shopId, long accountId,
+                                                      String idempotencyKey) {
+        return Optional.ofNullable(toDomain(operationMapper.findLatestByKey(tenantId, shopId,
+                accountId, idempotencyKey)));
+    }
+
+    @Override
     public boolean tryTakeover(long id, LocalDateTime staleBefore, LocalDateTime now) {
         return operationMapper.tryTakeover(id, staleBefore, now) > 0;
     }

@@ -29,6 +29,10 @@ public enum AccountErrorCode implements ErrorCode {
     OPERATION_IN_PROGRESS(53023, "相同幂等键的请求正在处理中，请稍后重试", 409),
     IDEMPOTENCY_KEY_REQUIRED(53024, "缺少幂等键（Idempotency-Key）", 400),
     IDEMPOTENCY_KEY_INVALID(53025, "幂等键不合法（长度须 ≤ 128）", 400),
+    ACCOUNT_FROZEN_BALANCE_INSUFFICIENT(53026, "账户冻结余额不足", 409),
+    FREEZE_NOT_FOUND(53027, "冻结记录不存在", 404),
+    FUND_BUSINESS_REQUIRED(53028, "缺少业务单号或业务事件号", 400),
+    OPERATION_NOT_FOUND(53029, "资金操作记录不存在", 404),
 
     // 资金交易 5303x
     TRANSACTION_TYPE_INVALID(53031, "资金交易类型不合法", 400),
@@ -40,6 +44,8 @@ public enum AccountErrorCode implements ErrorCode {
     // 手工调整 5305x
     ADJUSTMENT_TYPE_INVALID(53051, "调整方向不合法", 400),
     ADJUSTMENT_STATUS_INVALID(53052, "调整单当前状态不允许该操作", 409),
+    ADJUSTMENT_NOT_FOUND(53053, "调整单不存在", 404),
+    ADJUSTMENT_APPROVER_INVALID(53054, "调整单审批人不能与申请人相同", 409),
 
     // Outbox 5306x
     OUTBOX_STATUS_INVALID(53061, "Outbox 消息状态不合法", 500),

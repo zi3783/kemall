@@ -29,11 +29,17 @@ public class OutboxMessage {
     /** 事件类型：账户状态变更（冻结/解冻/关闭） */
     public static final String EVENT_ACCOUNT_STATUS_CHANGED = "ACCOUNT_STATUS_CHANGED";
 
+    /** 事件类型：账户余额变更（充值/扣款/冻结/核销/解冻/退款/调整） */
+    public static final String EVENT_ACCOUNT_BALANCE_CHANGED = "ACCOUNT_BALANCE_CHANGED";
+
     /** 事件 ID 前缀：开户 */
     public static final String EVENT_ID_PREFIX_OPENED = "ACCOUNT-OPENED:";
 
     /** 事件 ID 前缀：状态变更 */
     public static final String EVENT_ID_PREFIX_STATUS_CHANGED = "ACCOUNT-STATUS-CHANGED:";
+
+    /** 事件 ID 前缀：余额变更（事件 ID = 前缀 + 交易号，交易号全局唯一） */
+    public static final String EVENT_ID_PREFIX_BALANCE_CHANGED = "ACCOUNT-BALANCE-CHANGED:";
 
     private Long id;
 

@@ -97,7 +97,27 @@ account_type, currency)` 即天然幂等键。先按键查询，命中直接返�
 `markFailed` 用 REQUIRES_NEW 独立落结论，且仅 `处理中 → 失败`，绝不覆盖并发赢家已写入的
 成功结论（保证该键后续可 REPLAY 而非永久失败循环）。
 
-### 3.3 业务事件幂等（B7：不建 Inbox 表）
+### 3.3 资金命令统一管线
+
+充值 / 扣款 / 冻结 / 核销 / 解冻 / 退款 / 调账执行共用一条管线（同一本地事务）：
+
+```
+归属强校验（AccountOwnershipGuard）→ 幂等裁决（gate.prepare，REQUIRES_NEW 占位）
+→ 行锁读账户 → 领域校验（状态 / 余额 / 币种）
+→ 业务事件幂等回查（uk_business_event，重试自愈）
+→ 余额条件更新（状态限定 + 余额守卫 + version，禁止负余额）
+→ 交易落库（uk_business_event 兜底）→ 账本追加 → gate.markSuccess（同事务）
+→ ACCOUNT_BALANCE_CHANGED 事件；失败 → gate.markFailed（REQUIRES_NEW）
+```
+
+- 成功结论的 `result_payload` 为命令响应快照（`FundCommandResp`），REPLAY 直接反序列化返回。
+- 冻结命令同事务落 `account_freeze`（uk_business_freeze，同业务单唯一在途冻结，
+  冻结号 `FRZ + 冻结交易 ID`）；核销 / 解冻按 uk_business_freeze 行锁定位冻结记录，
+  **V1 全额口径**（金额取冻结记录金额），终态复用拒绝（53041）。
+- 调账执行幂等三重兜底：调整单行锁 + 状态机（APPROVED → EXECUTED，已执行幂等返回）+
+  uk_business_event（ADJUSTMENT + adjustmentNo + 交易类型 7）+ uk_adjustment_transaction。
+
+### 3.4 业务事件幂等（B7：不建 Inbox 表）
 
 - 同一业务事件重复到达：`uk_business_event(tenant, shop, account, business_type,
   business_event_no, transaction_type)` 保证只记一次账；重复到达时按该键回查既有交易并直接返回，
@@ -176,6 +196,33 @@ account_type, currency)` 即天然幂等键。先按键查询，命中直接返�
 | GET | `/failed` | `account:platform:outbox:query` | 投递失败消息分页（id 倒序） |
 | POST | `/{id}/retry` | `account:platform:outbox:retry` | 人工重投（失败 → 待投递并立即投递） |
 
+### 4.6 资金命令与调账
+
+所有资金命令要求 `Idempotency-Key` 请求头 + 请求体携带 `businessNo` / `businessEventNo`
+（业务事件幂等键）；金额为最小货币单位，币种必须与账户一致。作用域与归属规则见第 8 节。
+
+| 端 | 方法与路径 | 说明 |
+| --- | --- | --- |
+| 消费者 | `POST /v1/account/consumer/accounts/{accountId}/recharge` | 充值（tenantId 传参仅作定位键，归属强校验） |
+| 消费者 | `GET .../{accountId}/operations/{idempotencyKey}` | 按幂等键查操作结果（只读，含 result_payload 快照） |
+| 店铺 | `POST /v1/account/shop/accounts/{accountId}/debit` | 余额扣款（仅正常账户，禁止负余额） |
+| 店铺 | `POST .../{accountId}/freeze` | 余额冻结（同业务单唯一在途冻结，返回冻结号） |
+| 店铺 | `POST .../{accountId}/freeze/capture` | 冻结核销（V1 全额） |
+| 店铺 | `POST .../{accountId}/freeze/release` | 冻结解冻（V1 全额） |
+| 店铺 | `POST .../{accountId}/refund` | 退款入账（每笔退款独立 businessEventNo） |
+| 店铺 | `POST .../{accountId}/adjustments` · `GET .../{accountId}/adjustments` | 调账申请 / 列表 |
+| 店铺 | `GET .../{accountId}/operations/{idempotencyKey}` | 操作结果查询 |
+| 租户 | `POST/GET /v1/account/tenant/accounts/{accountId}/adjustments` | 调账申请 / 列表 |
+| 平台 | `POST /v1/account/platform/accounts/{accountId}/recharge|debit|freeze|refund|freeze/capture|freeze/release` | 全量命令（tenantId/shopId 显式传参） |
+| 平台 | `POST /v1/account/platform/accounts/adjustments/{adjustmentId}/approve` | 调账审批（通过/拒绝，申请人≠审批人） |
+| 平台 | `POST /v1/account/platform/accounts/adjustments/{adjustmentId}/execute` | 调账执行（已执行幂等返回） |
+| 平台 | `GET .../{accountId}/operations/{idempotencyKey}` · `GET .../{accountId}/adjustments` | 结果查询 / 调整单列表 |
+
+权限码：店铺命令 `account:shop:account:manage` / 查询 `account:shop:account:query` /
+调账申请 `account:shop:adjustment:apply`；平台命令 `account:platform:account:manage` /
+调账审批 `account:platform:adjustment:approve` / 执行 `account:platform:adjustment:execute`；
+租户调账申请 `account:tenant:adjustment:apply`。
+
 ## 5. 事件与 Outbox
 
 ### 5.1 事件
@@ -184,10 +231,13 @@ account_type, currency)` 即天然幂等键。先按键查询，命中直接返�
 | --- | --- | --- | --- |
 | `ACCOUNT_OPENED` | `account-opened` | 开户成功（与账户同事务） | 0 |
 | `ACCOUNT_STATUS_CHANGED` | `account-status-changed` | 冻结 / 解冻 / 关闭 | 变更后的账户版本 |
+| `ACCOUNT_BALANCE_CHANGED` | `account-balance-changed` | 充值 / 扣款 / 冻结 / 核销 / 解冻 / 退款 / 调账执行 | 变动后的账户版本 |
 
-事件 ID：`ACCOUNT-OPENED:{accountNo}`、`ACCOUNT-STATUS-CHANGED:{accountNo}:{version}`，
-`uk_event_id` 兜底防重复写入。载荷字段：账户标识与归属、`accountType`、`currency`、`status`、
-`availableBalance`、`frozenBalance`、`totalBalance`、`version`；状态变更额外包含
+事件 ID：`ACCOUNT-OPENED:{accountNo}`、`ACCOUNT-STATUS-CHANGED:{accountNo}:{version}`、
+`ACCOUNT-BALANCE-CHANGED:{transactionNo}`，`uk_event_id` 兜底防重复写入。载荷字段：账户标识与
+归属、`accountType`、`currency`、`status`、`availableBalance`、`frozenBalance`、`totalBalance`、
+`version`；余额变更事件额外包含 `transactionId`、`transactionNo`、`transactionType`、`amount`、
+业务单号与事件号、`availableDelta` / `frozenDelta` / `totalDelta`；状态变更额外包含
 `fromStatus`、`toStatus`、`operatorId`、`occurredAt`。
 
 账户状态审计不落独立审计表：事件（`ACCOUNT_STATUS_CHANGED`）即对外审计流水，
@@ -241,9 +291,15 @@ account:
 | 53023 | 相同幂等键的请求正在处理中 | 409 | 处理中或接管竞争失败 |
 | 53024 | 缺少幂等键（Idempotency-Key） | 400 | 请求头缺失 |
 | 53025 | 幂等键不合法（长度须 ≤ 128） | 400 | 请求头超长 |
+| 53026 | 账户冻结余额不足 | 409 | 核销 / 解冻 |
+| 53027 | 冻结记录不存在 | 404 | 核销 / 解冻定位失败 |
+| 53028 | 缺少业务单号或业务事件号 | 400 | 资金命令 |
+| 53029 | 资金操作记录不存在 | 404 | 结果查询 |
 | 53031 / 53032 | 交易类型 / 状态不合法 | 400 | 编解码失败 |
 | 53041 | 冻结记录当前状态不允许该操作 | 409 | 终态冻结记录复用 |
 | 53051 / 53052 | 调整方向 / 状态不合法 | 400 / 409 | 手工调整单 |
+| 53053 | 调整单不存在 | 404 | 审批 / 执行 |
+| 53054 | 调整单审批人不能与申请人相同 | 409 | 审批 |
 | 53061 | Outbox 消息状态不合法 | 500 | 状态编解码失败 |
 | 53062 | Outbox 消息不存在 | 404 | 重投消息不存在 |
 | 53063 | Outbox 消息当前状态不允许重投 | 409 | 非失败消息重投 |
@@ -253,5 +309,33 @@ account:
 
 `account-service/sql/account_test_data.sql` 覆盖：四类归属主体账户、正常 / 冻结 / 已关闭状态、
 连续三笔余额变动（入金 → 冻结 → 退款入账，余额与账本快照一致）、冻结记录、命令幂等三种结论
-（成功 / 处理中超时遗留 / 明确失败）、待审批调整单，以及 Outbox 四种状态
-（已投递 / 到期待投递 / 未到期待投递 / 失败待重投）。脚本可重复执行（先按依赖顺序清理）。
+（成功 / 处理中超时遗留 / 明确失败）、待审批与已通过的调整单（840002 可直接执行验证
+ADJUSTMENT 交易与账本），以及 Outbox 四种状态（已投递 / 到期待投递 / 未到期待投递 /
+失败待重投）。脚本可重复执行（先按依赖顺序清理）。
+
+## 8. 信任边界与归属校验
+
+| 输入 | 来源 | 可信性 | 处理 |
+| --- | --- | --- | --- |
+| userId / memberId / platformMemberId | JWT（网关验签注入） | 可信 | 归属与操作人取此 |
+| 店铺/租户/平台工作空间 tenantId+shopId | JWT 工作空间（iam 切换工作空间保证归属） | 可信 | `WorkspaceContexts.requireShop()` / `currentTenant()`，不接受前端传参 |
+| 消费者接口的 `tenantId` | 前端传参 | **不可信** | 仅作定位键：账户定位后经 `AccountOwnershipGuard` 强校验归属，不符一律 53011（防枚举）；伪造 tenantId 只能得到 404/空结果 |
+| 店铺代消费者开户的 `ownerId` | 前端传参 | **不可信** | 当前接受（零余额无资金风险）；iam 关系落地后切换为归属校验 |
+
+原则：**归属判定以账户本体为准**——定位到账户后强校验归属（消费者：`ownerType=USER` 且
+`ownerId == 令牌 userId`；店铺：账户属于令牌 tenant+shop；平台：账户属于显式传入的 tenantId），
+所有查询与资金命令先过 `AccountOwnershipGuard` 再进入幂等门闩。开户是唯一无归属锚点的操作
+（账户尚不存在），当前依赖「ownerId 强制取令牌 userId」防代开户。
+
+**iam 待办**：消费者为平台级身份（Customer 不绑定租户），iam 当前不存在「消费者 ∈ 租户」
+关系。后续 iam 新增消费者-租户关系（入驻商城）+ RPC 查询后，本服务的开户与资金命令
+前置校验切换到 iam 关系校验（Redis 短缓存）。
+
+## 9. 归属校验测试要点
+
+- 消费者传伪造 tenantId 查询他人账户 / 充值 → 404（53011），无信息泄露；
+- 消费者查自己账户但 tenantId 错误 → 404（账户定位键不匹配）；
+- 店铺操作非本店铺账户 → 404（复合键定位 + requireShopScoped）；
+- 充值重放：同 Idempotency-Key 同参 → REPLAY 返回首次快照；异参 → 53022；
+- 冻结后核销 / 解冻 → freeze 状态机终态拒绝（53041）；同业务单重复冻结 → 幂等返回既有冻结；
+- 调账：申请人自审 → 53054；待审批单直接执行 / 已执行单重复执行 → 幂等返回或 53052。

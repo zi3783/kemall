@@ -11,6 +11,7 @@ import com.kemall.account.account.domain.model.AccountType;
 import com.kemall.account.account.domain.model.Money;
 import com.kemall.account.account.domain.repository.AccountQuery;
 import com.kemall.account.account.domain.repository.AccountRepository;
+import com.kemall.account.account.domain.repository.BalanceChangeCommand;
 import com.kemall.account.account.infrastructure.persistence.entity.AccountPO;
 import com.kemall.account.account.infrastructure.persistence.mapper.AccountMapper;
 import lombok.RequiredArgsConstructor;
@@ -103,6 +104,22 @@ public class AccountRepositoryImpl implements AccountRepository {
     public long count(AccountQuery query) {
         Long total = accountMapper.selectCount(wrapperOf(query));
         return total == null ? 0L : total;
+    }
+
+    @Override
+    public boolean applyBalanceChange(BalanceChangeCommand command) {
+        return switch (command.op()) {
+            case CREDIT -> accountMapper.creditBalance(command.tenantId(), command.shopId(),
+                    command.accountId(), command.amount(), command.expectedVersion(), command.now()) > 0;
+            case DEBIT -> accountMapper.debitBalance(command.tenantId(), command.shopId(),
+                    command.accountId(), command.amount(), command.expectedVersion(), command.now()) > 0;
+            case FREEZE -> accountMapper.freezeBalance(command.tenantId(), command.shopId(),
+                    command.accountId(), command.amount(), command.expectedVersion(), command.now()) > 0;
+            case CAPTURE -> accountMapper.captureFrozenBalance(command.tenantId(), command.shopId(),
+                    command.accountId(), command.amount(), command.expectedVersion(), command.now()) > 0;
+            case RELEASE -> accountMapper.releaseFrozenBalance(command.tenantId(), command.shopId(),
+                    command.accountId(), command.amount(), command.expectedVersion(), command.now()) > 0;
+        };
     }
 
     private LambdaQueryWrapper<AccountPO> wrapperOf(AccountQuery query) {

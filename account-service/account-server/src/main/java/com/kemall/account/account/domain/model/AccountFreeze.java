@@ -69,6 +69,39 @@ public class AccountFreeze {
     }
 
     /**
+     * 新建冻结中记录（V1 全额口径：冻结金额与业务单绑定）。
+     */
+    public static AccountFreeze frozen(Long id, long tenantId, long shopId, long accountId,
+                                       String freezeNo, String businessType, String businessNo,
+                                       long amount, String currency, Long freezeTransactionId,
+                                       LocalDateTime expiredAt, LocalDateTime now) {
+        if (amount <= 0L) {
+            throw new AccountBusinessException(AccountErrorCode.ACCOUNT_AMOUNT_INVALID,
+                    Map.of("freezeNo", freezeNo, "amount", String.valueOf(amount)));
+        }
+        if (businessType == null || businessType.isBlank() || businessNo == null || businessNo.isBlank()) {
+            throw new AccountBusinessException(AccountErrorCode.ACCOUNT_AMOUNT_INVALID,
+                    Map.of("freezeNo", freezeNo, "rule", "businessType/businessNo required"));
+        }
+        return AccountFreeze.builder()
+                .id(id)
+                .tenantId(tenantId)
+                .shopId(shopId)
+                .accountId(accountId)
+                .freezeNo(freezeNo)
+                .businessType(businessType)
+                .businessNo(businessNo)
+                .amount(amount)
+                .currency(Money.normalizeCurrency(currency))
+                .status(FreezeStatus.FROZEN)
+                .freezeTransactionId(freezeTransactionId)
+                .expiredAt(expiredAt)
+                .createdAt(now)
+                .updatedAt(now)
+                .build();
+    }
+
+    /**
      * 仅冻结中记录可核销/解冻（终态复用一律拒绝）。
      */
     public void assertOperable() {
@@ -77,5 +110,27 @@ public class AccountFreeze {
                     Map.of("freezeNo", String.valueOf(freezeNo),
                             "status", status == null ? null : String.valueOf(status.code())));
         }
+    }
+
+    /**
+     * 全额核销：冻结中 → 已核销（对应 DB CHECK：captured_at 必填、released_at 为空）。
+     */
+    public void capture(Long captureTransactionId, LocalDateTime now) {
+        assertOperable();
+        this.status = FreezeStatus.CAPTURED;
+        this.captureTransactionId = captureTransactionId;
+        this.capturedAt = now;
+        this.updatedAt = now;
+    }
+
+    /**
+     * 全额解冻：冻结中 → 已解冻（对应 DB CHECK：released_at 必填）。
+     */
+    public void release(Long releaseTransactionId, LocalDateTime now) {
+        assertOperable();
+        this.status = FreezeStatus.RELEASED;
+        this.releaseTransactionId = releaseTransactionId;
+        this.releasedAt = now;
+        this.updatedAt = now;
     }
 }

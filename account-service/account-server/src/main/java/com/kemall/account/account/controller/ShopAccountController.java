@@ -1,17 +1,32 @@
 package com.kemall.account.account.controller;
 
+import com.kemall.account.account.application.dto.AdjustmentResp;
+import com.kemall.account.account.application.dto.ApplyAdjustmentCommand;
+import com.kemall.account.account.application.dto.FreezeSettleCommand;
+import com.kemall.account.account.application.dto.FundCommand;
+import com.kemall.account.account.application.dto.FundCommandResp;
+import com.kemall.account.account.application.service.AccountAdjustmentAppService;
 import com.kemall.account.account.application.service.AccountFlowQueryAppService;
+import com.kemall.account.account.application.service.AccountFundCommandAppService;
 import com.kemall.account.account.application.service.AccountManagementAppService;
 import com.kemall.account.account.application.service.AccountOpenAppService;
+import com.kemall.account.account.application.service.AccountOperationQueryAppService;
 import com.kemall.account.account.application.service.AccountQueryAppService;
+import com.kemall.account.account.application.support.AccountOwnershipGuard;
+import com.kemall.account.account.application.support.IdempotencyKeys;
 import com.kemall.account.account.controller.dto.AccountLedgerPageResp;
+import com.kemall.account.account.controller.dto.AccountOperationResp;
 import com.kemall.account.account.controller.dto.AccountPageResp;
 import com.kemall.account.account.controller.dto.AccountResp;
 import com.kemall.account.account.controller.dto.AccountTransactionPageResp;
 import com.kemall.account.account.controller.dto.AccountTransactionResp;
+import com.kemall.account.account.controller.dto.AdjustmentApplyReq;
+import com.kemall.account.account.controller.dto.FreezeSettleReq;
+import com.kemall.account.account.controller.dto.FundCmdReq;
 import com.kemall.account.account.controller.dto.ShopAccountOpenReq;
 import com.kemall.account.account.domain.exception.AccountBusinessException;
 import com.kemall.account.account.domain.exception.AccountErrorCode;
+import com.kemall.account.account.domain.model.Account;
 import com.kemall.account.account.domain.model.AccountOwnerType;
 import com.kemall.account.account.domain.model.AccountType;
 import com.kemall.common.contract.result.Result;
@@ -26,6 +41,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -52,6 +68,12 @@ public class ShopAccountController {
     private final AccountManagementAppService accountManagementAppService;
 
     private final AccountFlowQueryAppService accountFlowQueryAppService;
+
+    private final AccountFundCommandAppService accountFundCommandAppService;
+
+    private final AccountAdjustmentAppService accountAdjustmentAppService;
+
+    private final AccountOperationQueryAppService accountOperationQueryAppService;
 
     @Operation(summary = "开户（店铺账户 / 店铺内用户账户，已存在则幂等返回）")
     @PreAuthorize("hasAuthority('account:shop:account:open')")
@@ -177,5 +199,120 @@ public class ShopAccountController {
         ShopScope scope = WorkspaceContexts.requireShop();
         return Result.success(accountFlowQueryAppService.byBusinessNo(scope.tenantId(),
                 scope.shopId(), businessType, businessNo));
+    }
+
+    // ------------------------------------------------------------------
+    // 资金命令（作用域取自令牌店铺工作空间；幂等键走 Idempotency-Key 头）
+    // ------------------------------------------------------------------
+
+    @Operation(summary = "余额扣款（仅正常账户，禁止负余额）")
+    @PreAuthorize("hasAuthority('account:shop:account:manage')")
+    @PostMapping("/{accountId}/debit")
+    public Result<FundCommandResp> debit(@PathVariable long accountId,
+                                         @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                         @RequestBody FundCmdReq req) {
+        ShopScope scope = WorkspaceContexts.requireShop();
+        return Result.success(accountFundCommandAppService.debit(toFundCommand(scope, accountId, req,
+                idempotencyKey), this::requireShopScoped));
+    }
+
+    @Operation(summary = "余额冻结（同业务单唯一在途冻结）")
+    @PreAuthorize("hasAuthority('account:shop:account:manage')")
+    @PostMapping("/{accountId}/freeze/balance")
+    public Result<FundCommandResp> freezeBalance(@PathVariable long accountId,
+                                          @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                          @RequestBody FundCmdReq req) {
+        ShopScope scope = WorkspaceContexts.requireShop();
+        return Result.success(accountFundCommandAppService.freeze(toFundCommand(scope, accountId, req,
+                idempotencyKey), this::requireShopScoped));
+    }
+
+    @Operation(summary = "退款入账（幂等）")
+    @PreAuthorize("hasAuthority('account:shop:account:manage')")
+    @PostMapping("/{accountId}/refund")
+    public Result<FundCommandResp> refund(@PathVariable long accountId,
+                                          @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                          @RequestBody FundCmdReq req) {
+        ShopScope scope = WorkspaceContexts.requireShop();
+        return Result.success(accountFundCommandAppService.refund(toFundCommand(scope, accountId, req,
+                idempotencyKey), this::requireShopScoped));
+    }
+
+    @Operation(summary = "冻结资金核销（V1 全额）")
+    @PreAuthorize("hasAuthority('account:shop:account:manage')")
+    @PostMapping("/{accountId}/freeze/capture")
+    public Result<FundCommandResp> capture(@PathVariable long accountId,
+                                           @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                           @RequestBody FreezeSettleReq req) {
+        ShopScope scope = WorkspaceContexts.requireShop();
+        return Result.success(accountFundCommandAppService.captureFreeze(toSettleCommand(scope,
+                accountId, req, idempotencyKey), this::requireShopScoped));
+    }
+
+    @Operation(summary = "冻结资金解冻（V1 全额）")
+    @PreAuthorize("hasAuthority('account:shop:account:manage')")
+    @PostMapping("/{accountId}/freeze/release")
+    public Result<FundCommandResp> release(@PathVariable long accountId,
+                                           @RequestHeader(value = IdempotencyKeys.HEADER, required = false) String idempotencyKey,
+                                           @RequestBody FreezeSettleReq req) {
+        ShopScope scope = WorkspaceContexts.requireShop();
+        return Result.success(accountFundCommandAppService.releaseFreeze(toSettleCommand(scope,
+                accountId, req, idempotencyKey), this::requireShopScoped));
+    }
+
+    @Operation(summary = "按幂等键查资金操作结果（只读）")
+    @PreAuthorize("hasAuthority('account:shop:account:query')")
+    @GetMapping("/{accountId}/operations/{idempotencyKey}")
+    public Result<AccountOperationResp> operation(@PathVariable long accountId,
+                                                  @PathVariable String idempotencyKey) {
+        ShopScope scope = WorkspaceContexts.requireShop();
+        return Result.success(accountOperationQueryAppService.byKey(scope.tenantId(), scope.shopId(),
+                accountId, idempotencyKey, this::requireShopScoped));
+    }
+
+    // ------------------------------------------------------------------
+    // 调账申请与列表（审批/执行在平台端）
+    // ------------------------------------------------------------------
+
+    @Operation(summary = "调账申请（建单待审批，不产生资金变动）")
+    @PreAuthorize("hasAuthority('account:shop:adjustment:apply')")
+    @PostMapping("/{accountId}/adjustments")
+    public Result<AdjustmentResp> applyAdjustment(@PathVariable long accountId,
+                                                  @RequestBody AdjustmentApplyReq req) {
+        ShopScope scope = WorkspaceContexts.requireShop();
+        return Result.success(accountAdjustmentAppService.apply(
+                new ApplyAdjustmentCommand(scope.tenantId(), scope.shopId(), accountId,
+                        req.adjustmentType(), req.amount(), req.reasonCode(), req.reasonDesc(),
+                        UserContext.currentUserId()),
+                this::requireShopScoped));
+    }
+
+    @Operation(summary = "调整单列表（时间倒序，最多 100 条）")
+    @PreAuthorize("hasAuthority('account:shop:account:query')")
+    @GetMapping("/{accountId}/adjustments")
+    public Result<List<AdjustmentResp>> adjustments(@PathVariable long accountId,
+                                                    @RequestParam(required = false) Integer status) {
+        ShopScope scope = WorkspaceContexts.requireShop();
+        return Result.success(accountAdjustmentAppService.listByAccount(scope.tenantId(),
+                scope.shopId(), accountId, status, this::requireShopScoped));
+    }
+
+    private void requireShopScoped(Account account) {
+        ShopScope scope = WorkspaceContexts.requireShop();
+        AccountOwnershipGuard.requireShopScoped(account, scope.tenantId(), scope.shopId());
+    }
+
+    private FundCommand toFundCommand(ShopScope scope, long accountId, FundCmdReq req,
+                                      String idempotencyKey) {
+        return new FundCommand(scope.tenantId(), scope.shopId(), accountId, req.amount(),
+                req.currency(), req.businessType(), req.businessNo(), req.businessEventNo(),
+                req.businessRefId(), req.remark(), idempotencyKey);
+    }
+
+    private FreezeSettleCommand toSettleCommand(ShopScope scope, long accountId, FreezeSettleReq req,
+                                                String idempotencyKey) {
+        return new FreezeSettleCommand(scope.tenantId(), scope.shopId(), accountId,
+                req.businessType(), req.businessNo(), req.businessEventNo(), req.remark(),
+                idempotencyKey);
     }
 }

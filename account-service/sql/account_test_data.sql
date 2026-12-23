@@ -22,7 +22,7 @@ USE account_db;
 DELETE FROM account_operation WHERE id IN (830001, 830002, 830003);
 DELETE FROM account_ledger WHERE id IN (810001, 810002, 810003);
 DELETE FROM account_freeze WHERE id IN (820001);
-DELETE FROM account_adjustment WHERE id IN (840001);
+DELETE FROM account_adjustment WHERE id IN (840001, 840002);
 DELETE FROM account_transaction WHERE id IN (800001, 800002, 800003);
 DELETE FROM outbox_message WHERE id IN (850001, 850002, 850003, 850004, 850005);
 DELETE FROM account WHERE id IN (900001, 900002, 900003, 900004, 900005, 900006);
@@ -133,7 +133,9 @@ VALUES (830001, 1001, 0, 900001, 1, 'test-recharge-0001',
 
 
 -- ------------------------------------------------------------
--- 6. 手工调整单（待审批）
+-- 6. 手工调整单
+--    840001 待审批（可走审批 → 执行）
+--    840002 已通过（可直接执行调增 5000，验证 ADJUSTMENT 交易与账本）
 -- ------------------------------------------------------------
 INSERT INTO account_adjustment (id, tenant_id, shop_id, account_id, adjustment_no, adjustment_type,
                                 amount, reason_code, reason_desc, status, applicant_id, approver_id,
@@ -142,7 +144,11 @@ INSERT INTO account_adjustment (id, tenant_id, shop_id, account_id, adjustment_n
 VALUES (840001, 1001, 0, 900001, 'ADJ840001', 1,
         5000, 'CS_COMPENSATION', '客服补偿测试', 0, 4001, NULL,
         NULL, NULL, '2026-12-02 10:00:00.000', NULL, NULL,
-        '2026-12-02 10:00:00.000', '2026-12-02 10:00:00.000');
+        '2026-12-02 10:00:00.000', '2026-12-02 10:00:00.000'),
+       (840002, 1001, 0, 900001, 'ADJ840002', 1,
+        5000, 'ACTIVITY_REWARD', '活动奖励补发', 1, 4001, 5001,
+        '情况属实，同意补发', NULL, '2026-12-02 11:00:00.000', '2026-12-02 11:05:00.000', NULL,
+        '2026-12-02 11:00:00.000', '2026-12-02 11:05:00.000');
 
 
 -- ------------------------------------------------------------

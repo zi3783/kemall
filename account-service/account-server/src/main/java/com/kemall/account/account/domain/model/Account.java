@@ -166,6 +166,124 @@ public class Account {
         this.updatedAt = now;
     }
 
+    // ------------------------------------------------------------------
+    // 余额变动（资金命令）。以下方法只做前置校验并在内存中推进余额，
+    // 实际落库由 AccountMapper 的条件 UPDATE（状态限定 + 余额守卫 + version）原子完成；
+    // 行锁内的领域校验失败即拒绝，SQL 守卫为并发兜底。
+    // ------------------------------------------------------------------
+
+    /**
+     * 入金（充值 / 退款 / 调增）：可用与总额同增，累计收入增加。
+     * 冻结账户仍允许入金（allowsCredit），已关闭账户禁止。
+     */
+    public void credit(long amount, LocalDateTime now) {
+        assertAmountPositive(amount);
+        if (!status.allowsCredit()) {
+            throw statusDenied("CREDIT");
+        }
+        availableBalance = Money.addExact(availableBalance, amount);
+        totalBalance = Money.addExact(totalBalance, amount);
+        totalIncome = Money.addExact(totalIncome, amount);
+        assertBalanceInvariant();
+        this.updatedAt = now;
+    }
+
+    /**
+     * 出金（扣款 / 调减）：仅正常账户，可用余额必须充足；可用与总额同减，累计支出增加。
+     */
+    public void debit(long amount, LocalDateTime now) {
+        assertAmountPositive(amount);
+        if (!status.allowsDebit()) {
+            throw statusDenied("DEBIT");
+        }
+        if (availableBalance < amount) {
+            throw insufficient();
+        }
+        availableBalance -= amount;
+        totalBalance -= amount;
+        totalExpense = Money.addExact(totalExpense, amount);
+        assertBalanceInvariant();
+        this.updatedAt = now;
+    }
+
+    /**
+     * 冻结资金（下单预占）：仅正常账户（冻结属潜在出金），可用余额充足；
+     * 可用转冻结，总额不变。与状态维度的 {@link #freeze(LocalDateTime)}（账户冻结）无关。
+     */
+    public void freezeBalance(long amount, LocalDateTime now) {
+        assertAmountPositive(amount);
+        if (!status.allowsDebit()) {
+            throw statusDenied("FREEZE");
+        }
+        if (availableBalance < amount) {
+            throw insufficient();
+        }
+        availableBalance -= amount;
+        frozenBalance = Money.addExact(frozenBalance, amount);
+        assertBalanceInvariant();
+        this.updatedAt = now;
+    }
+
+    /**
+     * 核销冻结资金（订单完成扣款）：冻结余额扣减、总额扣减、累计支出增加。
+     * 冻结资金在下单时已锁定，核销对冻结/正常账户均允许，已关闭账户禁止。
+     */
+    public void captureFrozen(long amount, LocalDateTime now) {
+        assertAmountPositive(amount);
+        if (status == AccountStatus.CLOSED) {
+            throw statusDenied("CAPTURE");
+        }
+        if (frozenBalance < amount) {
+            throw frozenInsufficient();
+        }
+        frozenBalance -= amount;
+        totalBalance -= amount;
+        totalExpense = Money.addExact(totalExpense, amount);
+        assertBalanceInvariant();
+        this.updatedAt = now;
+    }
+
+    /**
+     * 解冻资金（取消订单回退）：冻结转回可用，总额不变；已关闭账户禁止。
+     */
+    public void releaseFrozen(long amount, LocalDateTime now) {
+        assertAmountPositive(amount);
+        if (status == AccountStatus.CLOSED) {
+            throw statusDenied("RELEASE");
+        }
+        if (frozenBalance < amount) {
+            throw frozenInsufficient();
+        }
+        frozenBalance -= amount;
+        availableBalance = Money.addExact(availableBalance, amount);
+        assertBalanceInvariant();
+        this.updatedAt = now;
+    }
+
+    private void assertAmountPositive(long amount) {
+        if (amount <= 0L) {
+            throw new AccountBusinessException(AccountErrorCode.ACCOUNT_AMOUNT_INVALID,
+                    Map.of("accountId", String.valueOf(id), "amount", String.valueOf(amount)));
+        }
+    }
+
+    private AccountBusinessException statusDenied(String action) {
+        return new AccountBusinessException(AccountErrorCode.ACCOUNT_STATUS_INVALID,
+                Map.of("accountId", String.valueOf(id),
+                        "status", String.valueOf(status == null ? null : status.code()),
+                        "action", action));
+    }
+
+    private AccountBusinessException insufficient() {
+        return new AccountBusinessException(AccountErrorCode.ACCOUNT_BALANCE_INSUFFICIENT,
+                Map.of("accountId", String.valueOf(id), "available", String.valueOf(availableBalance)));
+    }
+
+    private AccountBusinessException frozenInsufficient() {
+        return new AccountBusinessException(AccountErrorCode.ACCOUNT_FROZEN_BALANCE_INSUFFICIENT,
+                Map.of("accountId", String.valueOf(id), "frozen", String.valueOf(frozenBalance)));
+    }
+
     public Money available() {
         return Money.of(availableBalance, currency);
     }

@@ -47,4 +47,11 @@ public interface AccountRepository {
      * 分页总数。
      */
     long count(AccountQuery query);
+
+    /**
+     * 余额条件更新（资金命令唯一改余额入口）：
+     * 状态限定 + 余额守卫 + version 原子生效，未命中返回 false（并发冲突）。
+     * 调用方必须已持有 {@link #findByIdForUpdate} 行锁并完成领域校验。
+     */
+    boolean applyBalanceChange(BalanceChangeCommand command);
 }
