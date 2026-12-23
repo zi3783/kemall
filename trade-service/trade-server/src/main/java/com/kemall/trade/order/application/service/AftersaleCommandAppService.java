@@ -173,7 +173,7 @@ public class AftersaleCommandAppService {
         rpc.setRefundOrderId(result.getRefundOrderId());
         rpc.setRefundAmount(result.getRefundAmount());
         rpc.setTotalRefundedAmount(result.getTotalRefundedAmount());
-        rpc.setFullyRefunded(result.getFullyRefunded());
+        rpc.setFullyRefunded(result.isFullyRefunded());
         rpc.setRefundStatus(3);
         return rpc;
     }
