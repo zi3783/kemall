@@ -85,9 +85,14 @@ public interface PayRpcService {
      * <p>调用方传入幂等键（建议 = 订单号 + 重新支付序号），Pay 侧保证同支付单
      * 同一时刻只存在一个未完成 attempt（行锁串行化）。</p>
      *
+     * <p>余额通道（providerType=ACCOUNT）：若最新 attempt 结果未知，先按其 request_no
+     * 查询账户侧冻结/核销状态收敛——已核销直接确认成功返回；仅冻结则先解冻再新建。</p>
+     *
      * @param idempotencyKey 幂等键
      * @param paymentNo      Pay 支付单号
-     * @param providerType   支付通道类型（桩实现填 STUB）
+     * @param providerType   支付通道类型（余额支付填 ACCOUNT，桩实现填 STUB）
+     * @param paymentMethod  支付方式（余额支付填 BALANCE；落 payment.payment_method，可空）
      */
-    PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType);
+    PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType,
+                                       String paymentMethod);
 }

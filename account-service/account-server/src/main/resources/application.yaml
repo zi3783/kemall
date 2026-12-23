@@ -77,6 +77,22 @@ kemall:
       issuer: iam
       audience: kemall-api
 
+# Dubbo RPC：作为 Provider 对外暴露资金命令能力（pay 服务余额支付调用冻结/核销/解冻/退款）
+dubbo:
+  application:
+    name: account-service
+  registry:
+    address: nacos://${ke.addr:127.0.0.1}:8848
+  protocol:
+    name: dubbo
+    port: 20885             # Provider 显式端口，避免与其他 Provider 冲突（pay 20884 / trace 20883 / inventory 20882 / product 20881）
+    threadpool: virtual     # 3.3.6 原生虚拟线程池
+  # 禁用 Dubbo 内置 spring-security filter：令牌透传/重建由 common-security 的 kemall* SPI 过滤器承担
+  provider:
+    filter: -authenticationResolver,-authenticationExceptionTranslator
+  consumer:
+    filter: -authenticationPrepare,-contextHolderParametersSelectedTransfer
+
 # 本服务所有表都没有 deleted 列：不配置 mybatis-plus.global-config.db-config.logic-delete-field，
 # 保持逻辑删除关闭（与其他业务服务一致）；实体也不标注 @TableLogic。
 

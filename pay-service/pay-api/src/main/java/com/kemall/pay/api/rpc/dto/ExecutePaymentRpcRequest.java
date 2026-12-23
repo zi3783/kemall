@@ -21,6 +21,9 @@ public class ExecutePaymentRpcRequest implements Serializable {
     /** 要执行的 attempt 序号（可空；空时取「待执行/处理中」的 attempt） */
     private Integer attemptNo;
 
-    /** 支付通道类型（桩实现填 STUB） */
+    /** 支付通道类型（余额支付填 ACCOUNT，桩实现填 STUB） */
     private String providerType;
+
+    /** 支付方式（余额支付填 BALANCE；落 payment.payment_method，缺省取 providerType） */
+    private String paymentMethod;
 }

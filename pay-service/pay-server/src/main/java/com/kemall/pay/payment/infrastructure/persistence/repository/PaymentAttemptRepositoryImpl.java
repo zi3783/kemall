@@ -47,6 +47,18 @@ public class PaymentAttemptRepositoryImpl implements PaymentAttemptRepository {
     }
 
     @Override
+    public Optional<PaymentAttempt> findLatestForUpdate(long paymentId) {
+        return Optional.ofNullable(attemptMapper.selectLatestForUpdate(paymentId))
+                .map(this::toDomain);
+    }
+
+    @Override
+    public Optional<PaymentAttempt> findSuccessByPaymentId(long paymentId) {
+        return Optional.ofNullable(attemptMapper.selectSuccessByPaymentId(paymentId))
+                .map(this::toDomain);
+    }
+
+    @Override
     public Optional<PaymentAttempt> findByIdForUpdate(long attemptId) {
         return Optional.ofNullable(attemptMapper.selectByIdForUpdate(attemptId))
                 .map(this::toDomain);

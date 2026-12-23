@@ -25,6 +25,9 @@ public class ProviderExecuteRequest {
     /** 执行金额（分） */
     private Long amount;
 
+    /** 币种（余额通道冻结命令须与账户币种一致） */
+    private String currency;
+
     /** 执行序号（attempt_no） */
     private Integer attemptNo;
 }

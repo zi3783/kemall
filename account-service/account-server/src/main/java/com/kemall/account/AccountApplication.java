@@ -1,6 +1,7 @@
 package com.kemall.account;
 
 import lombok.extern.slf4j.Slf4j;
+import org.apache.dubbo.config.spring.context.annotation.EnableDubbo;
 import org.apache.ibatis.annotations.Mapper;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
@@ -17,10 +18,13 @@ import java.net.InetAddress;
  * <p>Mapper 统一放在 {@code infrastructure.persistence.mapper} 包下并标注 {@link Mapper}，
  * 这里按包根 + 注解扫描，新增子域无需修改启动类。</p>
  *
- * <p>{@link EnableScheduling} 启用 Outbox 到期投递定时任务（账户事件对外投递）。</p>
+ * <p>{@link EnableDubbo} 扫描 {@code com.kemall.account} 下的 {@code @DubboService}
+ * （资金命令 RPC，供 pay 服务余额支付调用）；{@link EnableScheduling} 启用 Outbox
+ * 到期投递定时任务（账户事件对外投递）。</p>
  */
 @Slf4j
 @SpringBootApplication
+@EnableDubbo(scanBasePackages = "com.kemall.account")
 @EnableScheduling
 @MapperScan(basePackages = "com.kemall.account", annotationClass = Mapper.class)
 public class AccountApplication {

@@ -49,6 +49,12 @@ public interface PayGateway {
 
     /**
      * 重新支付（幂等）：上一笔 attempt 明确失败后新建 attempt(max+1) 并执行。
+     *
+     * <p>余额通道（ACCOUNT）：若最新 attempt 结果未知，Pay 侧先按其 request_no 查询
+     * 账户侧资金状态收敛——已核销直接确认成功返回；仅冻结则先解冻再新建。</p>
+     *
+     * @param paymentMethod 支付方式（BALANCE 透传，可空）
      */
-    PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType);
+    PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType,
+                                       String paymentMethod);
 }

@@ -10,6 +10,7 @@ import com.kemall.pay.outbox.domain.model.OutboxMessage;
 import com.kemall.pay.outbox.domain.repository.OutboxRepository;
 import com.kemall.pay.payment.domain.exception.PayBusinessException;
 import com.kemall.pay.payment.domain.exception.PayErrorCode;
+import com.kemall.pay.payment.domain.gateway.AccountFundGateway;
 import com.kemall.pay.payment.domain.gateway.PayProviderGateway;
 import com.kemall.pay.payment.domain.gateway.ProviderRefundRequest;
 import com.kemall.pay.payment.domain.gateway.ProviderRefundResult;
@@ -17,10 +18,12 @@ import com.kemall.pay.payment.domain.model.IdempotencyRecord;
 import com.kemall.pay.payment.domain.model.IdempotencyStatus;
 import com.kemall.pay.payment.domain.model.PayOperation;
 import com.kemall.pay.payment.domain.model.Payment;
+import com.kemall.pay.payment.domain.model.PaymentAttempt;
 import com.kemall.pay.payment.domain.model.Refund;
 import com.kemall.pay.payment.domain.model.RefundAttempt;
 import com.kemall.pay.payment.domain.model.RefundStatus;
 import com.kemall.pay.payment.domain.repository.IdempotencyRepository;
+import com.kemall.pay.payment.domain.repository.PaymentAttemptRepository;
 import com.kemall.pay.payment.domain.repository.PaymentRepository;
 import com.kemall.pay.payment.domain.repository.RefundAttemptRepository;
 import com.kemall.pay.payment.domain.repository.RefundRepository;
@@ -57,10 +60,14 @@ public class PayRefundAppService {
 
     private static final String RESOURCE_REFUND = "REFUND";
 
-    /** 本期退款通道类型（桩实现） */
+    /** 无支付成功回执时的退款通道缺省值（桩实现） */
     private static final String DEFAULT_PROVIDER_TYPE = "STUB";
 
+    /** 余额支付方式标识（payment.payment_method） */
+    private static final String PAYMENT_METHOD_BALANCE = "BALANCE";
+
     private final PaymentRepository paymentRepository;
+    private final PaymentAttemptRepository paymentAttemptRepository;
     private final RefundRepository refundRepository;
     private final RefundAttemptRepository refundAttemptRepository;
     private final IdempotencyRepository idempotencyRepository;
@@ -171,7 +178,7 @@ public class PayRefundAppService {
                         refundAttemptRepository.update(current);
                         return current;
                     })
-                    .orElseGet(() -> startAttempt(existing));
+                    .orElseGet(() -> startAttempt(existing, payment));
             existing.markProcessing();
             refundRepository.update(existing);
             return new RefundSeed(existing, attempt, false);
@@ -185,7 +192,7 @@ public class PayRefundAppService {
                 request.getTradeRefundOrderId(), request.getTradeRefundNo(), payment.getId(), paymentNo,
                 request.getCurrency(), request.getRefundAmount(), request.getReason());
         refundRepository.save(refund);
-        RefundAttempt attempt = startAttempt(refund);
+        RefundAttempt attempt = startAttempt(refund, payment);
         log.info("[PAY][REFUND] 退款单已建立 refundNo={} tradeRefundNo={} amount={}",
                 refund.getRefundNo(), refund.getTradeRefundNo(), refund.getRefundAmount());
         return new RefundSeed(refund, attempt, false);
@@ -244,7 +251,10 @@ public class PayRefundAppService {
         paymentRepository.update(payment);
 
         if (success || result.isFailed()) {
-            appendRefundResultOutbox(refund, payment);
+            // 退款目标账户 = 原支付成功 attempt 的通道账户回执（余额退款入账凭据）
+            PaymentAttempt paymentSuccessAttempt =
+                    paymentAttemptRepository.findSuccessByPaymentId(payment.getId()).orElse(null);
+            appendRefundResultOutbox(refund, payment, attempt, paymentSuccessAttempt);
         }
         return toRpcInfo(refund, payment);
     }
@@ -255,14 +265,33 @@ public class PayRefundAppService {
 
     /**
      * 新建并启动一次退款执行（PENDING → PROCESSING）。
+     *
+     * <p>通道判定见 {@link #refundProviderType}：原支付走余额通道则退款同为 ACCOUNT，
+     * 其余走桩实现。</p>
      */
-    private RefundAttempt startAttempt(Refund refund) {
+    private RefundAttempt startAttempt(Refund refund, Payment payment) {
         int nextNo = refundAttemptRepository.findMaxAttemptNo(refund.getId()).orElse(0) + 1;
         RefundAttempt attempt = RefundAttempt.pending(IdWorker.getId(), refund.getTenantId(),
-                refund.getId(), refund.getRefundNo(), nextNo, refund.getRefundAmount(), DEFAULT_PROVIDER_TYPE);
+                refund.getId(), refund.getRefundNo(), nextNo, refund.getRefundAmount(),
+                refundProviderType(payment));
         attempt.beginExecute(buildRequestSnapshot(attempt, refund));
         refundAttemptRepository.save(attempt);
         return attempt;
+    }
+
+    /**
+     * 退款通道判定：原支付成功 attempt 的通道优先（实际收单通道）；
+     * 无回执时余额支付方式（BALANCE）→ ACCOUNT，其余走桩。
+     */
+    private String refundProviderType(Payment payment) {
+        String successProviderType = paymentAttemptRepository.findSuccessByPaymentId(payment.getId())
+                .map(PaymentAttempt::getProviderType)
+                .orElse(null);
+        if (AccountFundGateway.PROVIDER_TYPE_ACCOUNT.equals(successProviderType)) {
+            return successProviderType;
+        }
+        return PAYMENT_METHOD_BALANCE.equals(payment.getPaymentMethod())
+                ? AccountFundGateway.PROVIDER_TYPE_ACCOUNT : DEFAULT_PROVIDER_TYPE;
     }
 
     private ProviderRefundRequest buildGatewayRequest(Refund refund, RefundAttempt attempt,
@@ -302,8 +331,12 @@ public class PayRefundAppService {
 
     /**
      * 退款结果 outbox（与 refund/payment 同一本地事务落库）。
+     *
+     * <p>余额退款消费契约：providerType=ACCOUNT 且 refundStatus=2 时，
+     * 账户服务按 accountId + refundNo 幂等入账（uk_business_event）。</p>
      */
-    private void appendRefundResultOutbox(Refund refund, Payment payment) {
+    private void appendRefundResultOutbox(Refund refund, Payment payment, RefundAttempt attempt,
+                                          PaymentAttempt paymentSuccessAttempt) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("refundNo", refund.getRefundNo());
         payload.put("tradeRefundOrderId", refund.getTradeRefundOrderId());
@@ -312,6 +345,11 @@ public class PayRefundAppService {
         payload.put("paymentNo", refund.getPaymentNo());
         payload.put("refundAmount", refund.getRefundAmount());
         payload.put("refundStatus", refund.getStatus().code());
+        payload.put("currency", refund.getCurrency());
+        payload.put("providerType", attempt.getProviderType());
+        payload.put("paymentMethod", payment.getPaymentMethod());
+        payload.put("accountId", paymentSuccessAttempt == null
+                ? null : paymentSuccessAttempt.getProviderAccountRef());
         payload.put("refundedAmount", payment.getRefundedAmount());
         payload.put("paymentStatus", payment.getStatus().code());
         payload.put("successAtMillis", refund.getSuccessAt() == null ? null

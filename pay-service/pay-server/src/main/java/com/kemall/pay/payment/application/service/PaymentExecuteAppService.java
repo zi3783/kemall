@@ -3,6 +3,8 @@ package com.kemall.pay.payment.application.service;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kemall.account.api.rpc.dto.FundOperationRpcResult;
+import com.kemall.account.api.rpc.dto.FundRpcResult;
 import com.kemall.pay.api.rpc.dto.ExecutePaymentRpcRequest;
 import com.kemall.pay.api.rpc.dto.PaymentAttemptRpcInfo;
 import com.kemall.pay.outbox.application.service.OutboxImmediateTrigger;
@@ -10,9 +12,11 @@ import com.kemall.pay.outbox.domain.model.OutboxMessage;
 import com.kemall.pay.outbox.domain.repository.OutboxRepository;
 import com.kemall.pay.payment.domain.exception.PayBusinessException;
 import com.kemall.pay.payment.domain.exception.PayErrorCode;
+import com.kemall.pay.payment.domain.gateway.AccountFundGateway;
 import com.kemall.pay.payment.domain.gateway.PayProviderGateway;
 import com.kemall.pay.payment.domain.gateway.ProviderExecuteRequest;
 import com.kemall.pay.payment.domain.gateway.ProviderExecuteResult;
+import com.kemall.pay.payment.domain.model.AttemptStatus;
 import com.kemall.pay.payment.domain.model.IdempotencyRecord;
 import com.kemall.pay.payment.domain.model.IdempotencyStatus;
 import com.kemall.pay.payment.domain.model.PayOperation;
@@ -62,11 +66,27 @@ public class PaymentExecuteAppService {
 
     private static final String RESOURCE_ATTEMPT = "PAYMENT_ATTEMPT";
 
+    /** 余额支付通道类型（与账户通道网关一致） */
+    private static final String PROVIDER_TYPE_ACCOUNT = AccountFundGateway.PROVIDER_TYPE_ACCOUNT;
+
+    /** 余额支付业务类型（账户侧冻结/核销/解冻命令） */
+    private static final String BUSINESS_TYPE_PAYMENT = "PAYMENT";
+
+    /** 账户侧幂等键后缀：核销 / 解冻 */
+    private static final String CAPTURE_SUFFIX = "-CAPTURE";
+    private static final String RELEASE_SUFFIX = "-RELEASE";
+
+    /** 账户侧操作类型（queryOperation 收敛用） */
+    private static final String OP_FREEZE = "FREEZE";
+    private static final String OP_CAPTURE = "CAPTURE_FROZEN";
+    private static final String OP_STATUS_SUCCESS = "SUCCESS";
+
     private final PaymentRepository paymentRepository;
     private final PaymentAttemptRepository attemptRepository;
     private final IdempotencyRepository idempotencyRepository;
     private final OutboxRepository outboxRepository;
     private final PayProviderGateway providerGateway;
+    private final AccountFundGateway accountFundGateway;
     private final ObjectMapper objectMapper;
     private final OutboxImmediateTrigger outboxImmediateTrigger;
 
@@ -109,7 +129,8 @@ public class PaymentExecuteAppService {
 
         // 段①：标记执行开始（commit 后才释放行锁，网关调用在事务外）
         PaymentAttempt attempt = selfProvider.getObject()
-                .beginExecuteTx(paymentNo, payment.getTenantId(), attemptNo, request.getProviderType());
+                .beginExecuteTx(paymentNo, payment.getTenantId(), attemptNo,
+                        request.getProviderType(), request.getPaymentMethod());
 
         // 远程调用（不在事务内；桩实现为本地调用）
         ProviderExecuteResult result;
@@ -140,8 +161,13 @@ public class PaymentExecuteAppService {
      *
      * <p>语义：若同 payment 下已存在「待执行/处理中」的 attempt，抛 46024 拒绝（调用方应等待或查询该 attempt 结果）；
      * 否则新建 max+1 的 attempt 并立即执行。</p>
+     *
+     * <p>余额通道收敛：最新 attempt 为 ACCOUNT + UNKNOWN 时，先按其 request_no 查询账户侧
+     * 资金状态——已核销直接确认成功推进 payment（返回该 attempt 信息，不新建）；
+     * 仅冻结在途先解冻再新建；解冻未确认则拒绝本次重新支付（避免双冻结）。</p>
      */
-    public PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType) {
+    public PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType,
+                                              String paymentMethod) {
         if (!hasText(paymentNo)) {
             throw new PayBusinessException(PayErrorCode.PAY_NOT_FOUND, Map.of("rule", "paymentNo required"));
         }
@@ -161,9 +187,19 @@ public class PaymentExecuteAppService {
             return replayAttemptInfo(snapshot.getTenantId(), key);
         }
 
+        // 余额通道收敛：上一 attempt 结果未知时先收敛资金状态（已核销 → 直接成功返回）
+        PaymentAttemptRpcInfo converged = convergeBalanceAttempt(snapshot);
+        if (converged != null) {
+            gate.markSuccess(toJson(converged), RESOURCE_ATTEMPT,
+                    snapshot.getPaymentNo() + ":" + converged.getAttemptNo());
+            idempotencyRepository.update(gate);
+            outboxImmediateTrigger.trigger();
+            return converged;
+        }
+
         // 段①：锁 payment + 检查无 pending/processing + 新建 attempt + 置 payment 为 CHARGING
         RepaySeeding seed = selfProvider.getObject()
-                .repaySeedTx(paymentNo, snapshot.getTenantId(), providerType);
+                .repaySeedTx(paymentNo, snapshot.getTenantId(), providerType, paymentMethod);
 
         // 远程调用
         ProviderExecuteResult result;
@@ -195,7 +231,8 @@ public class PaymentExecuteAppService {
      * <p>行锁范围：attempt + payment（都是 FOR UPDATE，payment 在前 attempt 在后，统一顺序）。</p>
      */
     @Transactional(rollbackFor = Exception.class)
-    public PaymentAttempt beginExecuteTx(String paymentNo, long tenantId, int attemptNo, String providerType) {
+    public PaymentAttempt beginExecuteTx(String paymentNo, long tenantId, int attemptNo, String providerType,
+                                         String paymentMethod) {
         // 统一加锁顺序：payment → attempt（与其他路径一致，避免死锁）
         Payment payment = paymentRepository.findByPaymentNoForUpdate(paymentNo)
                 .orElseThrow(() -> new PayBusinessException(PayErrorCode.PAY_NOT_FOUND,
@@ -213,21 +250,22 @@ public class PaymentExecuteAppService {
                         Map.of("paymentNo", paymentNo, "attemptNo", attemptNo, "rule", "attempt not found")));
 
         String pt = hasText(providerType) ? providerType : "STUB";
-        attempt.beginExecute(pt, buildRequestSnapshot(attempt, payment));
+        attempt.beginExecute(pt, buildRequestSnapshot(attempt, payment, paymentMethod));
         attemptRepository.update(attempt);
 
         if (payment.getStatus() == PaymentStatus.UNPAID) {
-            payment.markCharging(pt);
+            payment.markCharging(hasText(paymentMethod) ? paymentMethod : pt);
             paymentRepository.update(payment);
         }
         return attempt;
     }
 
     /**
-     * 段①：重新支付种子事务——锁 payment → 查无 pending/processing → 新建 attempt(max+1) → payment 置 CHARGING。
+     * 段①：重新支付种子事务——锁 payment → 查无 pending/processing → 新建 attempt(max+1)
+     * 并标记执行开始 → payment 置 CHARGING。
      */
     @Transactional(rollbackFor = Exception.class)
-    public RepaySeeding repaySeedTx(String paymentNo, long tenantId, String providerType) {
+    public RepaySeeding repaySeedTx(String paymentNo, long tenantId, String providerType, String paymentMethod) {
         // 锁 payment
         Payment payment = paymentRepository.findByPaymentNoForUpdate(paymentNo)
                 .orElseThrow(() -> new PayBusinessException(PayErrorCode.PAY_NOT_FOUND,
@@ -249,15 +287,16 @@ public class PaymentExecuteAppService {
             });
         }
 
-        // 无未完成 attempt：新建 max+1
+        // 无未完成 attempt：新建 max+1 并标记执行开始（PROCESSING，与 beginExecuteTx 同语义）
         int nextNo = attemptRepository.findMaxAttemptNo(payment.getId()).orElse(0) + 1;
         PaymentAttempt newAttempt = PaymentAttempt.pending(IdWorker.getId(), tenantId, payment.getId(),
                 payment.getPaymentNo(), nextNo, payment.getAmount());
+        String pt = hasText(providerType) ? providerType : "STUB";
+        newAttempt.beginExecute(pt, buildRequestSnapshot(newAttempt, payment, paymentMethod));
         attemptRepository.save(newAttempt);
 
-        String pt = hasText(providerType) ? providerType : "STUB";
         if (payment.getStatus() == PaymentStatus.UNPAID || payment.getStatus() == PaymentStatus.FAILED) {
-            payment.markCharging(pt);
+            payment.markCharging(hasText(paymentMethod) ? paymentMethod : pt);
             paymentRepository.update(payment);
         }
         return new RepaySeeding(newAttempt, payment);
@@ -278,6 +317,9 @@ public class PaymentExecuteAppService {
         Payment payment = paymentRepository.findByPaymentNoForUpdate(attempt.getPaymentNo())
                 .orElseThrow(() -> new PayBusinessException(PayErrorCode.PAY_NOT_FOUND,
                         Map.of("paymentNo", attempt.getPaymentNo())));
+
+        // 通道账户引用（余额通道 = 账户 ID）随执行结果回填，各结果态均可携带
+        attempt.bindProviderAccountRef(result.getProviderAccountRef());
 
         boolean success;
         switch (result.getOutcome()) {
@@ -312,6 +354,117 @@ public class PaymentExecuteAppService {
     }
 
     // ------------------------------------------------------------------
+    // 余额通道收敛（repay 前置 + 未知结果确认）
+    // ------------------------------------------------------------------
+
+    /**
+     * 段②（收敛）：UNKNOWN attempt 经查询确认成功 → SUCCESS + payment 推进 + outbox。
+     *
+     * <p>行锁范围与 {@link #completeExecuteTx} 一致：attempt(id) + payment。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public PaymentAttemptRpcInfo confirmExecuteTx(long attemptId, long tenantId,
+                                                  ProviderExecuteResult confirmed) {
+        PaymentAttempt attempt = attemptRepository.findByIdForUpdate(attemptId)
+                .orElseThrow(() -> new PayBusinessException(PayErrorCode.PAY_ATTEMPT_STATUS_INVALID,
+                        Map.of("attemptId", attemptId, "rule", "attempt missing")));
+        Payment payment = paymentRepository.findByPaymentNoForUpdate(attempt.getPaymentNo())
+                .orElseThrow(() -> new PayBusinessException(PayErrorCode.PAY_NOT_FOUND,
+                        Map.of("paymentNo", attempt.getPaymentNo())));
+        if (attempt.getStatus() == AttemptStatus.SUCCESS) {
+            // 并发收敛幂等：已被其他路径确认成功，直接返回当前状态
+            return toAttemptRpcInfo(attempt, payment);
+        }
+        attempt.confirmSuccessFromUnknown(confirmed.getProviderTransactionNo(), confirmed.getRawResponse());
+        attempt.bindProviderAccountRef(confirmed.getProviderAccountRef());
+        payment.markPaid(attempt.getAmount());
+        attemptRepository.update(attempt);
+        paymentRepository.update(payment);
+        appendPaymentSuccessOutbox(payment, attempt);
+        log.info("[PAY][EXECUTE] 未知结果收敛为成功 paymentNo={} attemptNo={} txNo={}",
+                attempt.getPaymentNo(), attempt.getAttemptNo(), attempt.getProviderTransactionNo());
+        return toAttemptRpcInfo(attempt, payment);
+    }
+
+    /**
+     * 余额通道收敛：最新 attempt 为 ACCOUNT + UNKNOWN 时按账户侧资金状态收敛。
+     *
+     * <ul>
+     *   <li>核销（CAPTURE_FROZEN）已成功 → 查询确认成功，推进 attempt/payment，返回其 RPC 信息
+     *       （不再新建 attempt）；</li>
+     *   <li>仅冻结在途（FREEZE 成功且未核销）→ 先解冻（RELEASE），解冻确认成功后返回 null
+     *       （继续新建 attempt）；解冻未确认则复核核销，仍未确认则抛 46023 拒绝本次重付；</li>
+     *   <li>冻结未成功（不存在 / 失败 / 处理中）→ 返回 null（直接新建，Account 侧幂等键接管）。</li>
+     * </ul>
+     */
+    private PaymentAttemptRpcInfo convergeBalanceAttempt(Payment payment) {
+        PaymentAttempt latest = attemptRepository.findLatestForUpdate(payment.getId()).orElse(null);
+        if (latest == null || latest.getStatus() != AttemptStatus.UNKNOWN
+                || !PROVIDER_TYPE_ACCOUNT.equals(latest.getProviderType())) {
+            return null;
+        }
+        long tenantId = payment.getTenantId();
+        String requestNo = latest.getRequestNo();
+        String businessNo = payment.getPaymentNo() + "#" + latest.getAttemptNo();
+        Long accountId = parseAccountId(latest.getProviderAccountRef());
+        log.info("[PAY][REPAY] 余额通道收敛上一 attempt paymentNo={} attemptNo={} requestNo={} accountId={}",
+                payment.getPaymentNo(), latest.getAttemptNo(), requestNo, accountId);
+
+        // ① 核销已成功：资金已扣减，查询确认成功
+        FundOperationRpcResult capture = accountFundGateway.queryOperation(OP_CAPTURE,
+                requestNo + CAPTURE_SUFFIX, tenantId, accountId);
+        if (OP_STATUS_SUCCESS.equals(capture.getStatus())) {
+            return selfProvider.getObject().confirmExecuteTx(latest.getId(), tenantId,
+                    confirmedResult(requestNo + CAPTURE_SUFFIX, latest.getProviderAccountRef(),
+                            capture.getResultPayload()));
+        }
+
+        // ② 冻结在途：先解冻再新建
+        FundOperationRpcResult freeze = accountFundGateway.queryOperation(OP_FREEZE, requestNo,
+                tenantId, accountId);
+        if (OP_STATUS_SUCCESS.equals(freeze.getStatus()) && accountId != null) {
+            FundRpcResult release = accountFundGateway.releaseFreeze(requestNo + RELEASE_SUFFIX,
+                    tenantId, accountId, BUSINESS_TYPE_PAYMENT, businessNo);
+            if (!release.isSuccess()) {
+                // 解冻未确认：复核核销（可能已并发核销），仍未确认则拒绝本次重新支付
+                FundOperationRpcResult recheck = accountFundGateway.queryOperation(OP_CAPTURE,
+                        requestNo + CAPTURE_SUFFIX, tenantId, accountId);
+                if (!OP_STATUS_SUCCESS.equals(recheck.getStatus())) {
+                    throw new PayBusinessException(PayErrorCode.PAY_ATTEMPT_STATUS_INVALID,
+                            Map.of("paymentNo", payment.getPaymentNo(),
+                                    "attemptNo", latest.getAttemptNo(),
+                                    "rule", "release not confirmed, retry later"));
+                }
+                return selfProvider.getObject().confirmExecuteTx(latest.getId(), tenantId,
+                        confirmedResult(requestNo + CAPTURE_SUFFIX, latest.getProviderAccountRef(),
+                                recheck.getResultPayload()));
+            }
+            log.info("[PAY][REPAY] 上一 attempt 在途冻结已解冻 paymentNo={} attemptNo={}",
+                    payment.getPaymentNo(), latest.getAttemptNo());
+        }
+        // 冻结未成功（不存在 / 失败 / 处理中）或解冻完成：直接新建
+        return null;
+    }
+
+    private ProviderExecuteResult confirmedResult(String captureRequestNo, String providerAccountRef,
+                                                  String rawResponse) {
+        ProviderExecuteResult confirmed = ProviderExecuteResult.success(captureRequestNo, rawResponse);
+        confirmed.setProviderAccountRef(providerAccountRef);
+        return confirmed;
+    }
+
+    private Long parseAccountId(String providerAccountRef) {
+        if (!hasText(providerAccountRef)) {
+            return null;
+        }
+        try {
+            return Long.valueOf(providerAccountRef.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------
     // 内部
     // ------------------------------------------------------------------
 
@@ -322,17 +475,19 @@ public class PaymentExecuteAppService {
         req.setPaymentNo(payment.getPaymentNo());
         req.setTenantId(payment.getTenantId());
         req.setAmount(attempt.getAmount());
+        req.setCurrency(payment.getCurrency());
         req.setAttemptNo(attempt.getAttemptNo());
         return req;
     }
 
-    private String buildRequestSnapshot(PaymentAttempt attempt, Payment payment) {
+    private String buildRequestSnapshot(PaymentAttempt attempt, Payment payment, String paymentMethod) {
         Map<String, Object> snap = new LinkedHashMap<>();
         snap.put("paymentNo", payment.getPaymentNo());
         snap.put("orderNo", payment.getOrderNo());
         snap.put("attemptNo", attempt.getAttemptNo());
         snap.put("requestNo", attempt.getRequestNo());
         snap.put("providerType", attempt.getProviderType());
+        snap.put("paymentMethod", hasText(paymentMethod) ? paymentMethod : attempt.getProviderType());
         snap.put("amount", attempt.getAmount());
         snap.put("currency", payment.getCurrency());
         return toJson(snap);
@@ -421,6 +576,9 @@ public class PaymentExecuteAppService {
         payload.put("tenantId", payment.getTenantId());
         payload.put("orderId", payment.getOrderId());
         payload.put("paymentAttemptNo", attempt.getAttemptNo());
+        payload.put("providerType", attempt.getProviderType());
+        payload.put("paymentMethod", payment.getPaymentMethod());
+        payload.put("providerAccountRef", attempt.getProviderAccountRef());
         payload.put("providerTransactionNo", attempt.getProviderTransactionNo());
         payload.put("attemptStatus", attempt.getStatus().code());
         payload.put("paymentStatus", payment.getStatus().code());

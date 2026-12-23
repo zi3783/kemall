@@ -82,9 +82,10 @@ public class PayGatewayImpl implements PayGateway {
     }
 
     @Override
-    public PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType) {
+    public PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType,
+                                              String paymentMethod) {
         try {
-            return payRpcService.repayPayment(idempotencyKey, paymentNo, providerType);
+            return payRpcService.repayPayment(idempotencyKey, paymentNo, providerType, paymentMethod);
         } catch (Exception e) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_EXECUTE_FAILED,
                     Map.of("service", "pay-service", "paymentNo", String.valueOf(paymentNo),

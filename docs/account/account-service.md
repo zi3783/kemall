@@ -11,12 +11,13 @@ account-service 是独立账户域服务：账户开户（消费者 / 店铺 / �
 | 项 | 值 |
 | --- | --- |
 | HTTP 端口 | 8091 |
+| Dubbo 端口 | 20885（Provider：资金命令 RPC，pay 服务余额支付通道调用） |
 | 应用名 | `account-service` |
 | 数据库 | `account_db`（`account-service/sql/account_db.sql`，测试数据 `account_test_data.sql`） |
-| Kafka group | `account-service`（Outbox 投递账户事件） |
+| Kafka group | `account-service`（Outbox 投递账户事件 + 消费 `pay-order-refund-result` 余额退款入账） |
 | 错误码段 | 53000（5301x 账户 / 5302x 幂等 / 5303x 交易 / 5304x 冻结 / 5305x 调整 / 5306x Outbox） |
-| 模块 | `account-api`（对外契约，Dubbo DTO 预留）、`account-server`（实现） |
-| 依赖中间件 | MySQL、Redis（Redisson 分布式锁 + 幂等键）、Kafka（事件投递） |
+| 模块 | `account-api`（资金命令 RPC 契约与 DTO，供 pay-service 引用）、`account-server`（实现） |
+| 依赖中间件 | MySQL、Redis（Redisson 分布式锁 + 幂等键）、Kafka（事件投递与消费）、Nacos（注册中心 + Dubbo） |
 
 代码分层：`account/domain`（账户聚合、状态机、金额值对象、仓储端口）→ `account/application`
 （开户、查询、状态管理、流水查询应用服务 + `AccountOperationGate` / `LedgerWriter` /
@@ -295,6 +296,7 @@ account:
 | 53027 | 冻结记录不存在 | 404 | 核销 / 解冻定位失败 |
 | 53028 | 缺少业务单号或业务事件号 | 400 | 资金命令 |
 | 53029 | 资金操作记录不存在 | 404 | 结果查询 |
+| 53030 | RPC 调用缺少认证上下文 | 401 | Dubbo 调用令牌未透传 / 已失效（以异常抛出，调用方按结果未知收敛） |
 | 53031 / 53032 | 交易类型 / 状态不合法 | 400 | 编解码失败 |
 | 53041 | 冻结记录当前状态不允许该操作 | 409 | 终态冻结记录复用 |
 | 53051 / 53052 | 调整方向 / 状态不合法 | 400 / 409 | 手工调整单 |
@@ -311,7 +313,8 @@ account:
 连续三笔余额变动（入金 → 冻结 → 退款入账，余额与账本快照一致）、冻结记录、命令幂等三种结论
 （成功 / 处理中超时遗留 / 明确失败）、待审批与已通过的调整单（840002 可直接执行验证
 ADJUSTMENT 交易与账本），以及 Outbox 四种状态（已投递 / 到期待投递 / 未到期待投递 /
-失败待重投）。脚本可重复执行（先按依赖顺序清理）。
+失败待重投）。第 8 节为余额支付场景（账户 900007）：冻结在途 / 已核销 / 已解冻 / 退款入账
+四组样例，幂等键与 pay 侧 `AccountFundGateway` 约定一一对应。脚本可重复执行（先按依赖顺序清理）。
 
 ## 8. 信任边界与归属校验
 
@@ -339,3 +342,54 @@ ADJUSTMENT 交易与账本），以及 Outbox 四种状态（已投递 / 到期�
 - 充值重放：同 Idempotency-Key 同参 → REPLAY 返回首次快照；异参 → 53022；
 - 冻结后核销 / 解冻 → freeze 状态机终态拒绝（53041）；同业务单重复冻结 → 幂等返回既有冻结；
 - 调账：申请人自审 → 53054；待审批单直接执行 / 已执行单重复执行 → 幂等返回或 53052。
+
+## 10. 余额支付集成（Pay → Account）
+
+pay-service 的余额支付通道（`providerType=ACCOUNT`）经 Dubbo 调用本服务
+`AccountFundRpcService`（`account-api` 契约，Provider 实现 `rpc/AccountFundRpcServiceImpl`）。
+编排由 Pay 侧驱动，本服务只做单命令：
+
+```
+Pay 余额支付                    Account
+─────────────────────────────────────────────────────────
+① freeze（冻结）               ──▶ FREEZE：可用 → 冻结（同业务单唯一在途冻结）
+② captureFreeze（核销）        ──▶ CAPTURE_FROZEN：冻结全额扣减 = 支付成功
+   （失败回滚）releaseFreeze   ──▶ RELEASE_FROZEN：冻结退回可用 = 支付失败回滚
+③ 退款入账（事件驱动）          ◀── pay-order-refund-result（Kafka）→ REFUND_CREDIT
+```
+
+### 10.1 RPC 契约与幂等键
+
+| 命令 | 幂等键（requestNo） | 业务单号（businessNo） | 业务事件号（businessEventNo） |
+| --- | --- | --- | --- |
+| `freeze` | attempt requestNo（`paymentNo-attemptNo`） | `paymentNo#attemptNo` | = requestNo |
+| `captureFreeze` | requestNo + `-CAPTURE` | 同冻结 | `businessNo-CAPTURE`（缺省） |
+| `releaseFreeze` | requestNo + `-RELEASE` | 同冻结 | `businessNo-RELEASE`（缺省） |
+| `refund` | `REFUND:` + refundNo | refundNo | = refundNo（支持多次部分退款） |
+
+- 结果语义：`FundRpcResult.success=false` 为**业务明确失败**（53000 段 errorCode），调用方可安全放弃；
+  Dubbo 调用异常（超时/网络）为**结果未知**，调用方以同一 requestNo 重试或
+  `queryOperation(operationType, requestNo)` 收敛（不消耗幂等键）；
+- `freeze` 的账户按**调用方令牌 userId** 定位（uk_account_owner：tenant + shop=0 + USER + userId +
+  BALANCE + currency）；`capture/release/refund` 按 accountId 定位后仍强校验归属
+  （`requireConsumerOwned`），伪造 accountId 一律 53011；
+- 令牌经 Dubbo attachment 透传（common-security 的 `kemallTokenPropagation` / 
+  `kemallTokenAuthentication` SPI 过滤器），缺失时抛 53030——不映射为业务失败，
+  调用方按结果未知收敛，避免认证故障被误判为支付失败。
+
+### 10.2 退款入账事件契约（`pay-order-refund-result`）
+
+`PayRefundResultConsumer`（手动 ack）仅处理 `providerType=ACCOUNT` 且 `refundStatus=2`
+（Pay 退款通道已确认成功）的事件，按 `accountId` + `refundNo` 入账：
+
+| 载荷字段 | 说明 |
+| --- | --- |
+| `refundNo` / `tradeRefundNo` | Pay / Trade 退款单号 |
+| `tenantId` / `accountId` | 入账定位（accountId 为 Pay 冻结成功回执，服务间可信） |
+| `providerType` / `paymentMethod` | `ACCOUNT` / `BALANCE`（非 ACCOUNT 事件直接 ack 跳过） |
+| `refundAmount` / `currency` | 退款金额与币种（须与账户币种一致） |
+| `refundStatus` | 仅 2 处理 |
+
+幂等：`businessEventNo=refundNo`（uk_business_event）+ `account_operation` 幂等键
+`REFUND:{refundNo}`，重复投递自动重放。失败语义：业务拒绝（不可重试）ack 提交位点；
+基础设施失败不 ack 交由容器重投。

@@ -36,8 +36,14 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class PayInitiateAppService {
 
-    /** 本期支付通道类型（桩实现） */
+    /** 未选择支付方式时的执行适配器占位值（桩通道） */
     private static final String DEFAULT_PROVIDER_TYPE = "STUB";
+
+    /** 余额支付方式（payment_method） */
+    private static final String PAYMENT_METHOD_BALANCE = "BALANCE";
+
+    /** 余额支付通道类型（pay 侧账户通道） */
+    private static final String PROVIDER_TYPE_ACCOUNT = "ACCOUNT";
 
     private final OrderRepository orderRepository;
 
@@ -46,7 +52,8 @@ public class PayInitiateAppService {
     /**
      * 发起支付（幂等）。
      *
-     * @param paymentMethod 用户选择的支付方式（本期作为 providerType 透传，空则 STUB）
+     * @param paymentMethod 用户选择的支付方式：BALANCE 映射为账户通道（ACCOUNT），
+     *                      其余原样作为通道类型透传（未接通通道由桩兜底）；空则 STUB
      */
     public PaymentAttemptRpcInfo initiate(long tenantId, long userId, String orderNo, String paymentMethod) {
         TradeOrder order = orderRepository.findByOrderNo(tenantId, orderNo)
@@ -70,15 +77,15 @@ public class PayInitiateAppService {
                     Map.of("orderNo", orderNo));
         }
         int attemptNo = record.getPaymentAttemptNo() == null ? 1 : record.getPaymentAttemptNo();
-        String providerType = paymentMethod == null || paymentMethod.isBlank()
-                ? DEFAULT_PROVIDER_TYPE : paymentMethod;
+        String providerType = resolveProviderType(paymentMethod);
 
         if (status == PaymentRecordStatus.CHARGING) {
             // 已在处理中：直接返回当前状态，不重复向通道发起（避免重复扣款）
             return inFlightInfo(paymentNo, attemptNo);
         }
         if (status == PaymentRecordStatus.FAILED) {
-            return payGateway.repayPayment("PAYINIT:" + orderNo + ":" + attemptNo, paymentNo, providerType);
+            return payGateway.repayPayment("PAYINIT:" + orderNo + ":" + attemptNo, paymentNo,
+                    providerType, paymentMethod);
         }
         if (status != PaymentRecordStatus.UNPAID) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_PAYMENT_NOT_PAYABLE,
@@ -88,13 +95,25 @@ public class PayInitiateAppService {
         request.setPaymentNo(paymentNo);
         request.setAttemptNo(attemptNo);
         request.setProviderType(providerType);
+        request.setPaymentMethod(paymentMethod);
         PaymentAttemptRpcInfo info = payGateway.executePayment(
                 "PAYINIT:" + orderNo + ":" + attemptNo, request);
-        log.info("[TRACE][PAY] C 端发起支付 orderNo={} paymentNo={} attemptNo={} attemptStatus={} paymentStatus={}",
-                orderNo, paymentNo, attemptNo,
+        log.info("[TRACE][PAY] C 端发起支付 orderNo={} paymentNo={} attemptNo={} paymentMethod={} attemptStatus={} paymentStatus={}",
+                orderNo, paymentNo, attemptNo, paymentMethod,
                 info == null ? null : info.getAttemptStatus(),
                 info == null ? null : info.getPaymentStatus());
         return info;
+    }
+
+    /**
+     * 支付方式 → 通道类型：BALANCE → ACCOUNT（账户余额通道）；其余原样透传；空则 STUB。
+     */
+    private String resolveProviderType(String paymentMethod) {
+        if (paymentMethod == null || paymentMethod.isBlank()) {
+            return DEFAULT_PROVIDER_TYPE;
+        }
+        String trimmed = paymentMethod.trim();
+        return PAYMENT_METHOD_BALANCE.equals(trimmed) ? PROVIDER_TYPE_ACCOUNT : trimmed;
     }
 
     /**

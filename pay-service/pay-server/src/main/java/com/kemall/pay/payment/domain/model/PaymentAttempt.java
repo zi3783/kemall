@@ -188,6 +188,31 @@ public class PaymentAttempt {
     }
 
     /**
+     * 未知结果收敛为成功：UNKNOWN → SUCCESS（同 request_no 查询/重试证实成功，如冻结已被核销）。
+     */
+    public void confirmSuccessFromUnknown(String providerTransactionNo, String responseSnapshot) {
+        if (status != AttemptStatus.UNKNOWN) {
+            throw new PayBusinessException(PayErrorCode.PAY_ATTEMPT_STATUS_INVALID,
+                    Map.of("attemptNo", attemptNo, "current", status.code(), "target", AttemptStatus.SUCCESS.code()));
+        }
+        this.status = AttemptStatus.SUCCESS;
+        this.providerTransactionNo = providerTransactionNo;
+        this.finishedAt = LocalDateTime.now();
+        this.responseSnapshot = responseSnapshot;
+    }
+
+    /**
+     * 绑定通道账户引用（余额通道 = 账户 ID，退款入账目标凭据）；
+     * 由执行结果回执填充，UNKNOWN/SUCCESS/FAILED 各结果态均可携带。
+     */
+    public void bindProviderAccountRef(String providerAccountRef) {
+        if (providerAccountRef == null || providerAccountRef.isBlank()) {
+            return;
+        }
+        this.providerAccountRef = providerAccountRef;
+    }
+
+    /**
      * 执行幂等号：支付单号 + 执行序号（支付单号全局唯一，故 request_no 全局唯一）。
      */
     public static String requestNoOf(String paymentNo, int attemptNo) {

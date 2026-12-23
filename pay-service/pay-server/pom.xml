@@ -25,6 +25,12 @@
             <version>${project.version}</version>
             <scope>compile</scope>
         </dependency>
+        <!-- 账户服务对外契约：余额支付通道（冻结/核销/解冻/操作查询 Dubbo 接口与 DTO） -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>account-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- 统一响应、全局异常、Jackson、OpenAPI（传递 common-contract 错误码契约） -->
         <dependency>
             <groupId>com.kemall</groupId>

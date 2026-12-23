@@ -61,10 +61,28 @@
             <groupId>org.redisson</groupId>
             <artifactId>redisson-spring-boot-starter</artifactId>
         </dependency>
-        <!-- Kafka：Outbox 事件投递（account-* topic） -->
+        <!-- Kafka：Outbox 事件投递 + 消费支付退款结果事件（余额退款入账） -->
         <dependency>
             <groupId>org.springframework.kafka</groupId>
             <artifactId>spring-kafka</artifactId>
+        </dependency>
+        <!-- 本服务对外契约（余额支付资金命令 RPC DTO） -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>account-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Dubbo RPC：作为 Provider 对外暴露资金命令能力（pay 服务调用冻结/核销/解冻/退款） -->
+        <!-- 显式版本：根 pom 不 import dubbo-bom（其 3.3.x 托管的第三方版本会污染 Spring Boot 版本管理） -->
+        <dependency>
+            <groupId>org.apache.dubbo</groupId>
+            <artifactId>dubbo-spring-boot-starter</artifactId>
+            <version>${dubbo.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.dubbo</groupId>
+            <artifactId>dubbo-nacos-spring-boot-starter</artifactId>
+            <version>${dubbo.version}</version>
         </dependency>
     </dependencies>
 

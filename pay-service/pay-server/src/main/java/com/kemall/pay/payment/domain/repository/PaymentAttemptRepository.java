@@ -35,6 +35,19 @@ public interface PaymentAttemptRepository {
     Optional<PaymentAttempt> findPendingOrProcessingForUpdate(long paymentId);
 
     /**
+     * 查找支付单下最新一条 attempt（attempt_no 倒序，FOR UPDATE）。
+     *
+     * <p>用于重新支付前的余额通道收敛：最新 attempt 为 UNKNOWN 时，
+     * 先按其 request_no 查询账户侧冻结/核销状态再决定推进或解冻。</p>
+     */
+    Optional<PaymentAttempt> findLatestForUpdate(long paymentId);
+
+    /**
+     * 查找支付单下最近一次成功的 attempt（status=2，退款通道判定与退款目标账户回执）。
+     */
+    Optional<PaymentAttempt> findSuccessByPaymentId(long paymentId);
+
+    /**
      * 按 attempt_id 锁定读（FOR UPDATE，执行路径串行化）。
      */
     Optional<PaymentAttempt> findByIdForUpdate(long attemptId);

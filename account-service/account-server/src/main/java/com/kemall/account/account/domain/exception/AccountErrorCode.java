@@ -33,6 +33,7 @@ public enum AccountErrorCode implements ErrorCode {
     FREEZE_NOT_FOUND(53027, "冻结记录不存在", 404),
     FUND_BUSINESS_REQUIRED(53028, "缺少业务单号或业务事件号", 400),
     OPERATION_NOT_FOUND(53029, "资金操作记录不存在", 404),
+    RPC_CALLER_REQUIRED(53030, "RPC 调用缺少认证上下文（令牌未透传或已失效）", 401),
 
     // 资金交易 5303x
     TRANSACTION_TYPE_INVALID(53031, "资金交易类型不合法", 400),

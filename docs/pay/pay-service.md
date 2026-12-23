@@ -7,11 +7,11 @@ pay-service 是独立支付域服务，负责支付单、支付执行尝试、�
 | 项 | 值 |
 | --- | --- |
 | HTTP 端口 | 8089 |
-| Dubbo 端口 | 20884 |
+| Dubbo 端口 | 20884（Provider：`PayRpcService`；Consumer：`AccountFundRpcService`，余额支付通道） |
 | 应用名 | `pay-service` |
 | 数据库 | `pay_db`（`pay-service/sql/pay_db.sql`） |
 | Kafka group | `pay-service` |
-| 模块 | `pay-api`（RPC 契约与 DTO）、`pay-server`（实现） |
+| 模块 | `pay-api`（RPC 契约与 DTO）、`pay-server`（实现，另依赖 `account-api` 资金命令契约） |
 
 代码分层：`payment/domain`（聚合、状态机、仓储端口、网关端口）→ `payment/application`（应用服务）→ `payment/infrastructure`（PO/Mapper/仓储实现、桩通道、Kafka 消费者）→ `rpc`（Dubbo Provider）→ `outbox`（本地消息表投递）。
 
@@ -82,13 +82,18 @@ trade Confirm 事务写 outbox(trade-order-payment-create)
 
 ```
 T1：门闩(EXECUTE_PAYMENT) → 锁 payment → attempt.beginExecute(PENDING→PROCESSING) → payment 处理中
-远程 PayProviderGateway.execute()（事务外；桩实现按 pay.provider.stub.outcome 返回）
+远程 PayProviderGateway.execute()（事务外；PayProviderRouter 按 attempt.providerType 路由）
 T2：锁 payment → 锁 attempt → 终态转移 + payment.markPaid/markFailed + outbox(SUCCESS/FAILED)
 ```
 
+通道路由：`PayProviderRouter`（`@Primary`）按 `providerType` 分发——`ACCOUNT` 走账户余额通道
+（`AccountFundGatewayDubboAdapter`，见第 10 节），其余走桩实现（STUB）。
+成功回执携带 `providerAccountRef`（余额通道 = 账户 ID）回填 `payment_attempt.provider_account_ref`，
+作为退款目标账户凭据。
+
 ### 3.3 重新支付
 
-`repayPayment`：锁 payment → 校验不存在 pending/processing 的 attempt → 新建 `attempt_no = max+1` → 同样两段事务执行。
+`repayPayment(idempotencyKey, paymentNo, providerType, paymentMethod)`：余额通道收敛 → 锁 payment → 校验不存在 pending/processing 的 attempt → 新建 `attempt_no = max+1` → 同样两段事务执行。余额收敛见第 10.3 节。
 
 ### 3.4 退款（两段事务）
 
@@ -115,8 +120,8 @@ T2：锁 payment → refund → attempt
 | `queryPayment(paymentNo)` | 查询支付单 |
 | `closePayment(idempotencyKey, paymentNo, reasonType)` | 按支付单号关单 |
 | `closePaymentByOrder(tenantId, orderId, orderNo, reasonType)` | 按订单号关单（订单号即业务身份，无需额外幂等键） |
-| `executePayment(idempotencyKey, request)` | 执行支付（C 端发起） |
-| `repayPayment(idempotencyKey, paymentNo, providerType)` | 重新支付（新建 attempt max+1） |
+| `executePayment(idempotencyKey, request)` | 执行支付（C 端发起；request 含 providerType + paymentMethod） |
+| `repayPayment(idempotencyKey, paymentNo, providerType, paymentMethod)` | 重新支付（新建 attempt max+1；余额通道先收敛上一 attempt） |
 | `refund(idempotencyKey, request)` | 发起退款 |
 
 `refund` 返回 `RefundRpcInfo.refundStatus`：`2` 成功，`3/4` 明确失败（可识别为不再重试），`0/1/5` 结果未定（调用方应以同幂等键重放）。
@@ -128,7 +133,10 @@ T2：锁 payment → refund → attempt
 | `PAYMENT_CREATED` | `pay-order-payment-created` | trace-service | 终结订单支付记录占位（8 支付单创建中） |
 | `PAYMENT_SUCCESS` | `pay-order-payment-success` | trace-service | 驱动订单入账（20 待支付 → 30 已支付） |
 | `PAYMENT_FAILED` | `pay-order-payment-failed` | trace-service | 标记支付记录失败（仅记日志） |
-| `REFUND_RESULT` | `pay-order-refund-result` | trace-service | 退款结果留口（落库仍以同步 RPC 为准） |
+| `REFUND_RESULT` | `pay-order-refund-result` | trace-service / account-service | 交易侧退款留口（落库以同步 RPC 为准）；账户服务仅消费 `providerType=ACCOUNT && refundStatus=2` 做余额退款入账 |
+
+余额退款载荷新增字段：`providerType`、`paymentMethod`、`accountId`（原支付成功 attempt 的
+通道账户回执，余额退款入账目标）、`currency`；交易侧既有字段不变。
 
 `outbox_message.event_id` 全局唯一（`uk_event_id`），事件 ID 形如 `PAYMENT-CREATED:{paymentNo}`、`PAYMENT-SUCCESS:{paymentNo}:{attemptNo}`、`REFUND-RESULT:{refundNo}`。
 
@@ -184,3 +192,52 @@ MyBatis-Plus 不配置 `logic-delete-field`（`pay_db` 各表无 `deleted` 列�
 ## 9. 测试数据
 
 `pay-service/sql/pay_test_data.sql`：支付单 9601~9608（待支付 / 处理中 / 失败 / 已关闭 / 部分退款 / 全额退款）、退款单 9661~9664（成功 / 处理中 / 失败），与 `trace-service/sql/trade_test_data.sql` 的订单 9701~9708、退款单 9711~9714 一一对应。执行顺序与场景矩阵见脚本头部注释。
+
+## 10. 余额支付通道（ACCOUNT）
+
+C 端选择 `paymentMethod=BALANCE` 时，Trade 侧 `PayInitiateAppService` 将其映射为
+`providerType=ACCOUNT`（paymentMethod 原样透传，落 `payment.payment_method`），
+Pay 经 Dubbo 调用账户服务 `AccountFundRpcService`（account-api）执行资金命令。
+
+### 10.1 编排时序（execute 语义，事务外）
+
+```
+execute(attempt)：
+① freeze（requestNo = attempt.requestNo，businessNo = paymentNo#attemptNo）
+     明确失败（余额不足 53017 等）──▶ FAILED（资金未动）
+② freeze 成功 → captureFreeze（requestNo-CAPTURE）
+     成功 ──▶ SUCCESS（providerTransactionNo = requestNo-CAPTURE，providerAccountRef = accountId）
+     明确失败（资金仍冻结未扣减）→ releaseFreeze（requestNo-RELEASE）
+          解冻确认成功 ──▶ FAILED（资金已退回）
+          解冻未确认   ──▶ UNKNOWN（保持冻结，禁止再解冻）
+     RPC 异常 ──▶ UNKNOWN（保持冻结，禁止解冻）
+```
+
+Dubbo 引用：`@DubboReference(check=false, timeout=8000, retries=0)`；账户侧幂等键由
+requestNo 派生（冻结 = requestNo，核销 = `-CAPTURE`，解冻 = `-RELEASE`），重试天然安全。
+
+### 10.2 未知结果处置矩阵（UNKNOWN）
+
+| 账户侧操作状态（queryOperation） | 处置 |
+| --- | --- |
+| `CAPTURE_FROZEN` key `requestNo-CAPTURE` = SUCCESS | 已核销：attempt UNKNOWN → SUCCESS（`confirmSuccessFromUnknown`），payment.markPaid + 投递 PAYMENT_SUCCESS |
+| `FREEZE` key `requestNo` = SUCCESS 且未核销 | 冻结在途：先 releaseFreeze（`requestNo-RELEASE`），确认解冻后再新建 attempt；解冻未确认 → 拒绝本次重付（46023，防双冻结） |
+| FREEZE 不存在 / FAILED / PROCESSING | 未确认冻结：直接新建 attempt（Account 侧同键接管自愈） |
+
+UNKNOWN 期间**不解冻**（避免「解冻后通道实际已核销」的双花）；冻结资金在途由账户侧
+`account_freeze` 在途记录兜底，可通过平台侧排查。
+
+### 10.3 repay 前置收敛
+
+`repayPayment`（余额通道）在新建 attempt 前对最新 attempt（ACCOUNT + UNKNOWN）执行
+10.2 矩阵：已核销 → 查询确认成功并直接返回该 attempt 信息（不再新建）；
+仅冻结 → 先解冻；否则新建。收敛确认成功走独立事务 `confirmExecuteTx`
+（UNKNOWN → SUCCESS 状态机），与常规执行共用 payment 行锁串行化。
+
+### 10.4 余额退款
+
+退款通道按原支付成功 attempt 的 providerType 判定（无回执时按 `paymentMethod=BALANCE` 兜底）：
+`ACCOUNT` 通道无外部资金动作，`refund` 直接返回成功（providerTransactionNo = refundNo），
+账户侧入账由 `REFUND_RESULT` 事件驱动（account-service 消费 `pay-order-refund-result`，
+`providerType=ACCOUNT && refundStatus=2` 才入账，`REFUND:{refundNo}` 幂等）。
+退款目标账户 = `payment_attempt.provider_account_ref`（支付成功时回填的 accountId）。

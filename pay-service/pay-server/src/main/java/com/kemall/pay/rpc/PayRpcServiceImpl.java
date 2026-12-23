@@ -70,7 +70,8 @@ public class PayRpcServiceImpl implements PayRpcService {
     }
 
     @Override
-    public PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType) {
-        return paymentExecuteAppService.repayPayment(idempotencyKey, paymentNo, providerType);
+    public PaymentAttemptRpcInfo repayPayment(String idempotencyKey, String paymentNo, String providerType,
+                                              String paymentMethod) {
+        return paymentExecuteAppService.repayPayment(idempotencyKey, paymentNo, providerType, paymentMethod);
     }
 }

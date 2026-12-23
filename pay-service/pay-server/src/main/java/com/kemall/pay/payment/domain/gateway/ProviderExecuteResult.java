@@ -34,6 +34,9 @@ public class ProviderExecuteResult {
     /** 原始响应快照（JSON，落库留痕） */
     private String rawResponse;
 
+    /** 通道账户引用（余额通道 = 账户 ID，退款入账目标凭据；各结果态均可携带） */
+    private String providerAccountRef;
+
     public static ProviderExecuteResult success(String providerTransactionNo, String rawResponse) {
         ProviderExecuteResult r = new ProviderExecuteResult();
         r.setOutcome(OUTCOME_SUCCESS);

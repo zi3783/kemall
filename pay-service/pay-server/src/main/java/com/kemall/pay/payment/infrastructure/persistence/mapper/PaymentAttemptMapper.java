@@ -37,6 +37,27 @@ public interface PaymentAttemptMapper extends BaseMapper<PaymentAttemptPO> {
     PaymentAttemptPO selectPendingOrProcessingForUpdate(@Param("paymentId") long paymentId);
 
     /**
+     * 查找支付单下最新一条 attempt（attempt_no 倒序），FOR UPDATE。
+     */
+    @Select("""
+            SELECT * FROM payment_attempt
+            WHERE payment_id = #{paymentId}
+            ORDER BY attempt_no DESC LIMIT 1
+            FOR UPDATE
+            """)
+    PaymentAttemptPO selectLatestForUpdate(@Param("paymentId") long paymentId);
+
+    /**
+     * 查找支付单下最近一次成功的 attempt（status=2）。
+     */
+    @Select("""
+            SELECT * FROM payment_attempt
+            WHERE payment_id = #{paymentId} AND status = 2
+            ORDER BY attempt_no DESC LIMIT 1
+            """)
+    PaymentAttemptPO selectSuccessByPaymentId(@Param("paymentId") long paymentId);
+
+    /**
      * 按 attempt_id 锁定读（执行路径串行化）。
      */
     @Select("""
