@@ -5,6 +5,7 @@
 ```text
 com.kemall.common.contract
 ├── constant   HeaderNames / TokenClaimNames / PermissionCacheKeys / IamSessionKeys
+├── consumer   ConsumerSpaceContext
 ├── enums      UserType
 ├── error      ErrorCode / ErrorCodeSegment / ErrorCodes / BusinessException
 ├── jwt        JwtClaims / JwtClaimsParser
@@ -198,8 +199,33 @@ IAM 与网关共用的会话 key 契约：
 | --- | --- |
 | `SESSION_PREFIX` | `iam:session:` |
 | `USER_SESSIONS_PREFIX` | `iam:user:sessions:` |
+| `CONSUMER_SPACE_PREFIX` | `iam:consumer:space:` |
 | `sessionKey(String sessionId)` | `iam:session:{sessionId}` |
 | `userSessionsKey(Long userId)` | `iam:user:sessions:{userId}` |
+| `consumerSpaceKey(String sessionId)` | `iam:consumer:space:{sessionId}` |
+
+### 3.5 ConsumerSpaceContext
+
+消费者空间上下文契约（`com.kemall.common.contract.consumer.ConsumerSpaceContext`），IAM 写侧与下游读侧共用的 Redis JSON 结构，纯 Lombok POJO（本模块无 Jackson 注解依赖）。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `sessionId` | `String` | 关联会话 ID |
+| `userId` | `Long` | 登录用户 ID（sys_user.id） |
+| `customerId` | `Long` | 消费者 ID（customer.id） |
+| `tenantId` | `Long` | 租户 ID |
+| `shopId` | `Long` | 店铺 ID |
+| `tenantName` | `String` | 租户名称（切换时快照） |
+| `shopName` | `String` | 店铺名称（切换时快照） |
+| `switchedAt` | `LocalDateTime` | 切换时间 |
+
+协议约定：
+
+1. **独立于管理员工作空间协议**：不进入 JWT claims，仅存 Redis，写入方为 IAM（`/v1/customer/space/switch`）。
+2. **失效语义**：上下文与会话一一关联，会话过期或被撤销后上下文即不可用；读取方必须先校验 `iam:session:{sessionId}` 存在且未撤销（fail-close）。
+3. **TTL**：写入时取 `kemall.security.jwt.refresh-expiration`（7 天），每次切换重置；会话撤销后的孤儿 key 靠 TTL 自然过期。
+4. **JSON 时间格式**：`yyyy-MM-dd HH:mm:ss`（common-web 全局 `LocalDateTime` 序列化配置，写入方与读取方一致）。
+5. **读取侧**：下游服务通过 `common-security` 的 `UserContext.consumerSpace()` / `requiredConsumerSpace()` 懒加载读取，首次访问才走 Redis（2 次 GET：会话 + 上下文），同请求内只加载一次；详见 [common-security](./common-security.md) 11.3。
 
 ## 4. support 包
 
@@ -325,6 +351,7 @@ if (!TokenClaimNames.PURPOSE_ACCESS.equals(claims.getTokenPurpose())) {
 | 错误码 | 值 | 触发场景 |
 | --- | --- | --- |
 | `SHOP_REQUIRED` | 40002 | 需要店铺工作空间但当前上下文缺少 `tenantId/shopId`，由 `WorkspaceContexts.requireShop()` 抛出 |
+| `CONSUMER_SPACE_REQUIRED` | 40003 | 需要消费者空间上下文（当前店铺）但缺失或已失效，由 `UserContext.requiredConsumerSpace()` 抛出 |
 
 业务模块若需要自己的错误码（例如商品服务 30066/30104），应使用 `WorkspaceContexts.currentShop()` 自行 `orElseThrow`，而不是直接调用 `requireShop()`。
 

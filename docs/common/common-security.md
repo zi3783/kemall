@@ -6,7 +6,7 @@
 
 - 依赖 `common-contract`（`JwtClaimsParser`、`Result`、`ErrorCodes`）与 `spring-boot-starter-web`、`spring-boot-starter-security`、`spring-boot-starter-data-redis`。
 - 属于 Servlet 栈，**不能**用于 Spring Cloud Gateway（WebFlux）。网关只用 `common-contract` 的验签原语。
-- 自动配置入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 声明 `com.kemall.common.security.KemallSecurityAutoConfiguration`。模块已按"入口无关内核 + HTTP 入口 + RPC 入口"重组，代码分布于 `context` / `authority` / `token` / `install` / `http` / `rpc` / `method` 子包。
+- 自动配置入口：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 声明 `com.kemall.common.security.KemallSecurityAutoConfiguration`。模块已按"入口无关内核 + HTTP 入口 + RPC 入口"重组，代码分布于 `context` / `authority` / `consumer` / `token` / `install` / `http` / `rpc` / `method` 子包。
 
 ## 1. 双道校验整体链路
 
@@ -56,6 +56,8 @@ sequenceDiagram
 | `LoginUser` / `UserContext` / `ShopScope` / `WorkspaceContexts` | `context` | 登录用户模型、ThreadLocal 上下文、店铺作用域 |
 | `KemallAuthentication` | `context` | 已认证主体（credentials = rawToken） |
 | `AuthorityLoader` / `RedisAuthorityLoader` / `NoopAuthorityLoader` / `LazyAuthoritySet` | `authority` | 权限加载 SPI 与懒加载权限集合 |
+| `ConsumerSpaceLoader` / `RedisConsumerSpaceLoader` / `NoopConsumerSpaceLoader` | `consumer` | 消费者空间上下文加载 SPI 与默认实现（懒加载时调用，fail-close 返回 null） |
+| `LazyConsumerSpace` | `consumer` | 消费者空间上下文懒加载持有器（首次访问才读 Redis，请求内只加载一次） |
 | `JwtAuthenticationFilter` | `http` | HTTP 第二重认证过滤器 |
 | `HttpSecurityProperties` | `http` | HTTP 安全开关与白名单 |
 | `HttpSecurityConfiguration` | `http` | 默认 `SecurityFilterChain` |
@@ -163,7 +165,9 @@ public JwtClaims parseAny(String token);
 | `jwtTokenVerifier` | `JwtTokenVerifier` | `@ConditionalOnMissingBean` | 常驻 |
 | `redisAuthorityLoader` | `AuthorityLoader` | `@ConditionalOnClass(StringRedisTemplate.class)` + `@ConditionalOnMissingBean(AuthorityLoader.class)` | 默认 Redis 加载器 |
 | `noopAuthorityLoader` | `AuthorityLoader` | `@ConditionalOnMissingBean(AuthorityLoader.class)` | 无 Redis 时的兜底，保证注入不失败 |
-| `securityContextInstaller` | `SecurityContextInstaller` | `@ConditionalOnMissingBean` | 入口无关的上下文安装器（HTTP 与 RPC 共用） |
+| `redisConsumerSpaceLoader` | `ConsumerSpaceLoader` | `@ConditionalOnClass(StringRedisTemplate.class)` + `@ConditionalOnMissingBean(ConsumerSpaceLoader.class)` | 默认 Redis 消费者空间加载器（注入 `ObjectMapper`） |
+| `noopConsumerSpaceLoader` | `ConsumerSpaceLoader` | `@ConditionalOnMissingBean(ConsumerSpaceLoader.class)` | 无 Redis 时的兜底，恒返回无上下文 |
+| `securityContextInstaller` | `SecurityContextInstaller` | `@ConditionalOnMissingBean` | 入口无关的上下文安装器（HTTP 与 RPC 共用），安装时组装懒加载句柄 |
 | `jwtAuthenticationFilter` | `JwtAuthenticationFilter` | 位于 `HttpSecurityConfiguration` 内 | 第二重认证过滤器 |
 | `jwtFilterRegistration` | `FilterRegistrationBean<JwtAuthenticationFilter>` | 同上 | `setEnabled(false)`，防止被 Servlet 容器重复注册 |
 | `kemallAuthenticationEntryPoint` | `KemallAuthenticationEntryPoint` | 同上 | 401 输出 |
@@ -177,9 +181,9 @@ public JwtClaims parseAny(String token);
         havingValue = "true", matchIfMissing = true)
 ```
 
-即默认开启，`kemall.security.filter-enabled: false` 时以下 Bean 全部不创建：过滤器、注册器、401/403 处理器、默认过滤链。注意 `JwtClaimsParser`、`JwtTokenVerifier`、`AuthorityLoader`、`SecurityContextInstaller` 仍然创建（RPC 入口也依赖它们）。
+即默认开启，`kemall.security.filter-enabled: false` 时以下 Bean 全部不创建：过滤器、注册器、401/403 处理器、默认过滤链。注意 `JwtClaimsParser`、`JwtTokenVerifier`、`AuthorityLoader`、`ConsumerSpaceLoader`、`SecurityContextInstaller` 仍然创建（RPC 入口也依赖它们）。
 
-两个 `AuthorityLoader` Bean 都标了 `@ConditionalOnMissingBean(AuthorityLoader.class)`：应用里只要存在任意 `AuthorityLoader` Bean（例如 IAM 的 `IamAuthorityLoader`），默认的 Redis/Noop 实现都会退让；若同时存在多个实现，用 `@Primary` 指定注入给过滤器的那一个。
+`AuthorityLoader` 与 `ConsumerSpaceLoader` 的默认 Bean 都标了 `@ConditionalOnMissingBean`：应用里只要存在任意同类型 Bean（例如 IAM 的 `IamAuthorityLoader`），默认的 Redis/Noop 实现都会退让；若同时存在多个实现，用 `@Primary` 指定注入给过滤器的那一个。
 
 ### 7.2 默认过滤链细节
 
@@ -321,16 +325,18 @@ public interface AuthorityLoader {
 
 ### 11.2 UserContext
 
-基于 `ThreadLocal<LoginUser>` 的请求级上下文：
+基于 `ThreadLocal<LoginUser>` 的请求级上下文（另持有一个消费者空间懒加载句柄）：
 
 | 方法 | 行为 |
 | --- | --- |
-| `set(LoginUser user)` | 写入当前线程 |
+| `set(LoginUser user, LazyConsumerSpace consumerSpace)` | 写入当前线程的登录用户与消费者空间懒加载句柄（仅 `SecurityContextInstaller` 调用） |
 | `Optional<LoginUser> current()` | 不存在时返回 `Optional.empty()` |
 | `LoginUser required()` | 不存在时抛 `IllegalStateException("当前请求未认证")` |
 | `Long currentUserId()` | 无上下文返回 `null` |
 | `Long currentTenantId()` | 无上下文返回 `null` |
-| `clear()` | 移除当前线程值 |
+| `Optional<ConsumerSpaceContext> consumerSpace()` | 消费者空间上下文；首次调用触发 Redis 加载，无上下文/会话失效返回 `empty` |
+| `ConsumerSpaceContext requiredConsumerSpace()` | 必须存在消费者空间的场景使用；缺失抛 `CONSUMER_SPACE_REQUIRED`(40003) |
+| `clear()` | 移除当前线程的登录用户与消费者空间句柄 |
 
 使用建议：
 
@@ -341,6 +347,42 @@ UserContext.current().ifPresent(u -> log.info("userId={}", u.getUserId()));
 // 必须登录的场景用 required()，但白名单接口不要调用
 Long tenantId = UserContext.required().getTenantId();
 ```
+
+### 11.3 消费者空间上下文懒加载
+
+消费者（C 端）的"当前租户/店铺空间"是独立于管理员工作空间的第二套协议：不进入 JWT claims，仅存 Redis（`iam:consumer:space:{sessionId}`，契约见 [common-contract](./common-contract.md) 的 `ConsumerSpaceContext`）。下游服务通过以下方式读取：
+
+```java
+ConsumerSpaceContext space = UserContext.requiredConsumerSpace();      // 必须有时
+UserContext.consumerSpace().ifPresent(s -> log.info("shopId={}", s.getShopId()));
+```
+
+**懒加载语义**（对比 `LazyAuthoritySet`）：
+
+| 阶段 | 行为 |
+| --- | --- |
+| 安装（`SecurityContextInstaller.install`） | 只创建 `LazyConsumerSpace` 对象，**不访问 Redis** |
+| 首次访问 `consumerSpace()` / `requiredConsumerSpace()` | 触发 `ConsumerSpaceLoader.load(user)` 加载，结果缓存到请求结束 |
+| 同一请求再次访问 | 直接返回缓存，不再访问 Redis |
+| 加载异常 | warn 日志 + 降级为无上下文（fail-close），不中断请求 |
+
+**加载顺序**（`RedisConsumerSpaceLoader`）：
+
+1. `user` 或 `sessionId` 为空 → 返回 `null`；
+2. `GET iam:session:{sessionId}`：key 不存在或 `revoked=true` → 返回 `null`（**会话失效即上下文不可用**，会话过期由 key TTL 保证）；
+3. `GET iam:consumer:space:{sessionId}`：不存在 → 返回 `null`；
+4. 反序列化为 `ConsumerSpaceContext`；`context.userId` 与登录用户不一致 → 返回 `null`（防串号）；
+5. 任意异常 → warn + `null`。
+
+**成本**：不使用该上下文的接口 0 次 Redis 调用；首次访问 2 次 GET；同请求内复用不再访问。
+
+**覆盖方式**：自定义 `ConsumerSpaceLoader` Bean（例如改读本地缓存或其它存储），默认 Redis/Noop 实现自动退让。
+
+**注意**：
+
+- `LazyConsumerSpace` 绑定的是安装时刻的 `LoginUser`；同一请求内 IAM 自身切换空间（`/v1/customer/space/switch`）不会刷新已加载的缓存，业务需以接口返回值为准。
+- 异步线程 / 线程池中 `UserContext` 为空，`consumerSpace()` 返回 `empty`；需要显式传递 `ConsumerSpaceContext`。
+- 上下文存在不等于业务合法：下单等写操作仍应在 SQL 层带 `tenant_id + shop_id` 条件兜底。
 
 ## 12. KemallAuthenticationEntryPoint 与 KemallAccessDeniedHandler
 
@@ -452,7 +494,7 @@ public class IamAuthorityLoader implements AuthorityLoader {
 
 1. **密钥**：`kemall.security.jwt.secret` 只通过环境变量/配置中心注入，禁止提交到仓库；所有服务与网关必须一致，Base64 解码后满足 HS256 32 字节下限。轮换会使全部存量 token 立即失效。
 2. **时钟**：`JwtClaimsParser` 未配置允许的时钟偏移（clock skew），各服务需保证 NTP 同步，否则临界过期 token 可能表现不一致。
-3. **会话撤销**：下游不做撤销校验，撤销能力完全依赖网关；若存在绕过网关的内网直连，需要额外防护。
+3. **会话撤销**：权限加载不做撤销校验，撤销能力主要依赖网关；但消费者空间上下文加载会校验 `iam:session:{sessionId}` 存在且未撤销（fail-close），因为上下文与会话绑定。若存在绕过网关的内网直连，需额外防护。
 4. **fail-close 可观测**：Redis 不可用或 key 缺失时权限为空，表现为 403。请对连续 403、`[SEC] 从 Redis 加载权限失败` 日志建立告警，避免把权限故障误判为业务拒绝。
 5. **权限版本**：`iam:perm:version` 递增后旧条目不会再被读取，但不会自动删除，需签发方设置 TTL 或定期清理。
 6. **上下文清理**：`finally` 已清理 `SecurityContextHolder` 与 `UserContext`；使用线程池或 `CompletableFuture` 时上下文不会传播，需要显式传 `LoginUser`。
@@ -477,6 +519,9 @@ public class IamAuthorityLoader implements AuthorityLoader {
 | `AuthorityLoader` 注入报多个 Bean | 应用中存在多个实现且无 `@Primary` | 给目标实现加 `@Primary` |
 | 401 响应不是 `Result` JSON | 请求被其他安全链或容器错误页处理 | 确认默认链生效；检查是否有其他 `SecurityFilterChain` / `ErrorController` 覆盖 |
 | 权限每次请求都查 Redis | 预期每请求最多 2 次 GET；若同一请求内多次查询，说明未走 `LazyAuthoritySet` | 检查是否自行构造了 `KemallAuthentication` 或直接调用 `AuthorityLoader` |
+| `requiredConsumerSpace()` 抛 40003 | 消费者未调用 `/v1/customer/space/switch`；或已 `leave`；或会话被撤销/过期 | 前端先切换空间；检查 `iam:consumer:space:{sessionId}` 与 `iam:session:{sessionId}` |
+| 已切换空间但下游取不到上下文 | 下游与 IAM 的 Redis 库不一致；`sessionId` 不一致（如跨会话调用）；上下文已过期 | 核对两侧 `spring.data.redis.database`；确认同一 sessionId；查看 `TTL iam:consumer:space:{sessionId}` |
+| 消费者空间上下文解析后为 null 且日志有 `与登录用户不匹配` | Redis 中的 `userId` 与当前 token 用户不同（串号或脏数据） | 清理该 sessionId 的上下文 key 后重新切换 |
 
 ## 工作空间作用域：WorkspaceContexts / ShopScope
 

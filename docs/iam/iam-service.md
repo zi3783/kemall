@@ -16,6 +16,7 @@ IAM（Identity and Access Management）服务负责统一身份与权限管理�
 - 账号注册、登录、刷新、登出、改密、会话管理
 - 用户资料、手机号/邮箱绑定与解绑、验证码发送
 - 消费者（customer）身份注册与资料
+- 消费者租户/店铺空间切换、当前空间查询、离开空间（独立上下文协议，仅写 Redis，不重签 Token）
 - 租户、店铺、租户成员、平台成员管理
 - 工作空间列表、当前工作空间、工作空间切换（重新签发 Token）
 - 角色、角色权限关联、成员角色分配、权限字典与当前权限
@@ -112,6 +113,8 @@ sequenceDiagram
 - 会话存储 Redis Key：
   - `iam:session:{sessionId}`：会话主体，TTL 与 Refresh 有效期一致
   - `iam:user:sessions:{userId}`：用户会话索引集合
+- 消费者空间上下文 Redis Key（独立于工作空间协议，见 5.5.5）：
+  - `iam:consumer:space:{sessionId}`：消费者空间上下文 JSON，TTL 与 Refresh 有效期一致；读取方必须先校验会话有效（fail-close），会话过期/撤销后上下文不可用
 
 ### 2.3 网关前缀与 StripPrefix
 
@@ -264,6 +267,7 @@ Controller 类级路径均为 `/v1/...`，不含网关前缀。对外经网关�
 | 40350 | `CUSTOMER_UNAVAILABLE` | 消费者身份已禁用 | 403 |
 | 40450 | `CUSTOMER_NOT_FOUND` | 消费者身份不存在 | 404 |
 | 40950 | `CUSTOMER_ALREADY_EXISTS` | 该账号已具备消费者身份 | 409 |
+| 40951 | `CUSTOMER_SPACE_SWITCH_BUSY` | 空间切换处理中，请稍后重试 | 409 |
 
 #### 3.5.5 租户错误码（`TenancyErrorCode`）
 
@@ -320,7 +324,7 @@ Controller 类级路径均为 `/v1/...`，不含网关前缀。对外经网关�
 
 ## 4. 接口总表
 
-共 46 个接口，来自 13 个 Controller。
+共 49 个接口，来自 13 个 Controller。
 
 ### 4.1 认证
 
@@ -355,6 +359,9 @@ Controller 类级路径均为 `/v1/...`，不含网关前缀。对外经网关�
 | GET | `/v1/customer/profile` | 消费者个人资料 | 仅需登录 |
 | PUT | `/v1/customer/profile` | 修改消费者昵称/头像 | 仅需登录 |
 | GET | `/v1/customer/identities` | 消费者已绑定身份 | 仅需登录 |
+| POST | `/v1/customer/space/switch` | 切换消费者租户/店铺空间 | 仅需登录 |
+| GET | `/v1/customer/space/current` | 当前消费者空间 | 仅需登录 |
+| POST | `/v1/customer/space/leave` | 离开当前消费者空间（幂等） | 仅需登录 |
 
 ### 4.4 租户
 
@@ -858,6 +865,72 @@ Controller 类级路径均为 `/v1/...`，不含网关前缀。对外经网关�
 - 未登录：`40100`
 - 消费者身份不存在：`40450`
 - 消费者身份已禁用：`40350`
+
+### 5.5A CustomerSpaceController（`/v1/customer/space`）
+
+消费者空间上下文协议，与租户/店铺/平台管理员工作空间（5.10）**完全独立**：
+
+- 不重签 Token、不修改 JWT claims、不写 `AuthSession` 的租户字段；
+- 上下文仅存 Redis：`iam:consumer:space:{sessionId}`（String JSON），TTL 与 Refresh 有效期一致（7 天），每次切换重置；
+- 上下文与会话一一关联：会话过期或被撤销后上下文不可用（fail-close），孤儿 key 靠 TTL 自然过期；
+- 准入规则：消费者身份有效 + 租户正常未过期 + 店铺启用，不要求买家成员关系；
+- 上下文固定为店铺级 `(tenantId, shopId)`，不做租户级；
+- JSON 结构契约见 [common-contract](../common/common-contract.md) 的 `ConsumerSpaceContext`；下游服务通过 [common-security](../common/common-security.md) 的 `UserContext.consumerSpace()` / `requiredConsumerSpace()` 懒加载读取（首次访问才查 Redis，会话失效即不可用，缺失抛 `40003`）。
+
+#### 5.5A.1 POST `/v1/customer/space/switch`
+
+切换消费者租户/店铺空间。切换使用会话级分布式锁（与刷新/工作空间切换共用 `iam:lock:refresh:{sessionId}`），避免并发冲突。
+
+请求体 `CustomerSpaceSwitchRequest`：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `tenantId` | Long | 是 | 租户 ID，大于 0 |
+| `shopId` | Long | 是 | 店铺 ID，大于 0，必须归属该租户 |
+
+响应 `Result<CustomerSpaceContextInfo>`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `spaceType` | CustomerSpaceType | 固定 `SHOP` |
+| `customerId` | Long | 消费者 ID |
+| `userId` | Long | 用户 ID |
+| `tenantId` | Long | 租户 ID |
+| `tenantName` | String | 租户名称（切换时快照） |
+| `shopId` | Long | 店铺 ID |
+| `shopName` | String | 店铺名称（切换时快照） |
+| `switchedAt` | LocalDateTime | 切换时间 |
+
+错误场景：
+
+- 参数校验失败（缺失或 ≤0）：`40000`
+- 会话失效：`40204`
+- 消费者身份不存在：`40450`
+- 消费者身份已禁用：`40350`
+- 店铺不存在：`40431`
+- 店铺不属于该租户：`40332`
+- 店铺已停用：`40331`
+- 租户不存在：`40430`
+- 租户已冻结、关闭或过期：`40330`
+- 并发切换抢锁失败：`40951`
+
+#### 5.5A.2 GET `/v1/customer/space/current`
+
+当前消费者空间。无上下文或会话已失效（含孤儿上下文清理）时返回 `spaceType=NONE`，其余字段为空。
+
+响应 `Result<CustomerSpaceContextInfo>`，结构同 5.5A.1；`spaceType=NONE` 时仅该字段有值。
+
+错误场景：未登录 `40100`。
+
+#### 5.5A.3 POST `/v1/customer/space/leave`
+
+离开当前消费者空间，删除 Redis 上下文。幂等：无上下文也返回成功。
+
+请求体：无。
+
+响应 `Result<Void>`。
+
+错误场景：未登录 `40100`。
 
 ### 5.6 TenantController（`/v1/tenants`）
 

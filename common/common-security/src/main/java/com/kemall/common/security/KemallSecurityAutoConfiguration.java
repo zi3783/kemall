@@ -1,9 +1,13 @@
 package com.kemall.common.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kemall.common.contract.jwt.JwtClaimsParser;
 import com.kemall.common.security.authority.AuthorityLoader;
 import com.kemall.common.security.authority.NoopAuthorityLoader;
 import com.kemall.common.security.authority.RedisAuthorityLoader;
+import com.kemall.common.security.consumer.ConsumerSpaceLoader;
+import com.kemall.common.security.consumer.NoopConsumerSpaceLoader;
+import com.kemall.common.security.consumer.RedisConsumerSpaceLoader;
 import com.kemall.common.security.http.HttpSecurityConfiguration;
 import com.kemall.common.security.http.HttpSecurityProperties;
 import com.kemall.common.security.install.SecurityContextInstaller;
@@ -66,11 +70,28 @@ public class KemallSecurityAutoConfiguration {
         return new NoopAuthorityLoader();
     }
 
+    // ===== 常驻：消费者空间上下文加载器（懒加载时被调用，可被服务覆盖）=====
+
+    @Bean
+    @ConditionalOnClass(StringRedisTemplate.class)
+    @ConditionalOnMissingBean(ConsumerSpaceLoader.class)
+    public ConsumerSpaceLoader redisConsumerSpaceLoader(StringRedisTemplate redisTemplate,
+                                                        ObjectMapper objectMapper) {
+        return new RedisConsumerSpaceLoader(redisTemplate, objectMapper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(ConsumerSpaceLoader.class)
+    public ConsumerSpaceLoader noopConsumerSpaceLoader() {
+        return new NoopConsumerSpaceLoader();
+    }
+
     // ===== 常驻：入口无关的上下文安装器 =====
 
     @Bean
     @ConditionalOnMissingBean
-    public SecurityContextInstaller securityContextInstaller(AuthorityLoader authorityLoader) {
-        return new SecurityContextInstaller(authorityLoader);
+    public SecurityContextInstaller securityContextInstaller(AuthorityLoader authorityLoader,
+                                                             ConsumerSpaceLoader consumerSpaceLoader) {
+        return new SecurityContextInstaller(authorityLoader, consumerSpaceLoader);
     }
 }

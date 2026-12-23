@@ -2,6 +2,8 @@ package com.kemall.common.security.install;
 
 import com.kemall.common.security.authority.AuthorityLoader;
 import com.kemall.common.security.authority.LazyAuthoritySet;
+import com.kemall.common.security.consumer.ConsumerSpaceLoader;
+import com.kemall.common.security.consumer.LazyConsumerSpace;
 import com.kemall.common.security.context.KemallAuthentication;
 import com.kemall.common.security.context.LoginUser;
 import com.kemall.common.security.context.UserContext;
@@ -15,13 +17,19 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * 构建 {@link KemallAuthentication}（credentials 携带 rawToken，供下游 RPC 透传）
  * → 写入 SecurityContext 与 {@link UserContext}；
  * 请求结束时 {@link #clear()} 统一清理（平台线程池复用防串号，虚拟线程防残留）。
+ * <p>
+ * 安装时同时组装消费者空间上下文的懒加载句柄（{@link LazyConsumerSpace}）：
+ * 安装阶段不访问 Redis，业务代码首次访问才触发加载。
  */
 public class SecurityContextInstaller {
 
     private final AuthorityLoader authorityLoader;
+    private final ConsumerSpaceLoader consumerSpaceLoader;
 
-    public SecurityContextInstaller(AuthorityLoader authorityLoader) {
+    public SecurityContextInstaller(AuthorityLoader authorityLoader,
+                                    ConsumerSpaceLoader consumerSpaceLoader) {
         this.authorityLoader = authorityLoader;
+        this.consumerSpaceLoader = consumerSpaceLoader;
     }
 
     /**
@@ -34,7 +42,7 @@ public class SecurityContextInstaller {
         KemallAuthentication authentication =
                 new KemallAuthentication(user, new LazyAuthoritySet(authorityLoader, user), rawToken);
         SecurityContextHolder.getContext().setAuthentication(authentication);
-        UserContext.set(user);
+        UserContext.set(user, new LazyConsumerSpace(consumerSpaceLoader, user));
         return authentication;
     }
 
