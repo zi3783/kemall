@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.kemall</groupId>
+        <artifactId>marketing-service</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
+    <groupId>com.kemall</groupId>
+    <artifactId>marketing-api</artifactId>
+    <name>marketing-api</name>
+    <description>营销服务对外契约（Dubbo RPC DTO / 枚举，供交易等下游引用）</description>
+
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- 统一响应、错误码、JWT 验签原语：对外契约只依赖纯 Java 契约模块 -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>common-contract</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+    </dependencies>
+</project>

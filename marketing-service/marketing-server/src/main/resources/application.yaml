@@ -1,0 +1,118 @@
+server:
+  port: 8094
+
+spring:
+  application:
+    name: marketing-service
+  profiles:
+    default: dev
+
+  # 虚拟线程
+  threads:
+    virtual:
+      enabled: true
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${ke.addr:127.0.0.1}:8848
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${ke.addr}:3306/marketing_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: 123456
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 20
+      connection-timeout: 3000
+
+  data:
+    redis:
+      host: ${ke.addr}
+      port: 6379
+      database: 0
+      timeout: 5s
+      lettuce:
+        pool:
+          max-active: 32
+          max-idle: 16
+          min-idle: 4
+
+  # Kafka：Outbox 投递营销事件 + 消费交易订单事件（手动 ack）
+  kafka:
+    bootstrap-servers: ${ke.addr:127.0.0.1}:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+    consumer:
+      group-id: marketing-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: manual
+
+kemall:
+  security:
+    # 复用 common-security 的 JWT 过滤器与默认 SecurityFilterChain
+    white-list:
+      - /doc.html
+      - /webjars/**
+      - /v3/api-docs
+      - /v3/api-docs/**
+      - /v3/api-docs.yaml
+      - /swagger-ui/**
+      - /swagger-ui.html
+      - /favicon.ico
+      - /error
+    jwt:
+      # 与 IAM、网关共用同一 Base64 密钥
+      secret: mK3vT9xQ2pL7wR5nY8cJ4hF6bD1sA0zGqW2eU7iO9rPk
+      # 单位：秒；验签侧不读取，仅与 IAM 配置保持一致
+      access-expiration: 1800
+      refresh-expiration: 604800
+      issuer: iam
+      audience: kemall-api
+
+# Dubbo RPC：作为 Provider 对外暴露营销计算/优惠券能力（供 trade 下单时调用）
+dubbo:
+  application:
+    name: marketing-service
+  registry:
+    address: nacos://${ke.addr:127.0.0.1}:8848
+  protocol:
+    name: dubbo
+    port: 20886             # Provider 显式端口，避免与其他 Provider 冲突（account 20885）
+    threadpool: virtual     # 3.3.6 原生虚拟线程池
+  # 禁用 Dubbo 内置 spring-security filter：令牌透传/重建由 common-security 的 kemall* SPI 过滤器承担
+  provider:
+    filter: -authenticationResolver,-authenticationExceptionTranslator
+  consumer:
+    filter: -authenticationPrepare,-contextHolderParametersSelectedTransfer
+
+# 本服务所有表都没有 deleted 列：不配置 mybatis-plus.global-config.db-config.logic-delete-field，
+# 保持逻辑删除关闭（与 fulfill/aftersale/account 服务一致）；实体也不标注 @TableLogic。
+
+marketing:
+  outbox:
+    # Outbox 扫描间隔（毫秒）与单批上限
+    dispatch-interval-millis: 30000
+    batch-size: 100
+    # 事务提交后立即投递 outbox（消除轮询延迟）
+    immediate-dispatch-enabled: true
+    # 投递失败最大重试次数（超过后置为 FAILED 并告警）
+    max-retry: 8
+    # 指数退避基数（秒）：10s / 30s / 1m / 2m / 5m 上限 5 分钟
+    retry-base-seconds: 10
+    retry-max-seconds: 300
+    # 待排查消息数量告警阈值（定时统计 status=FAILED）
+    failed-alert-threshold: 10
+
+# 接口文档（仅开发期，生产包已剔除依赖）
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
