@@ -39,6 +39,9 @@ public enum MarketingErrorCode implements ErrorCode {
     COUPON_TEMPLATE_TIME_INVALID(60035, "优惠券领取或有效期不合法", 400),
     COUPON_TEMPLATE_OUT_OF_STOCK(60036, "优惠券已领完", 409),
     COUPON_TEMPLATE_NOT_IN_RECEIVE_TIME(60037, "当前不在优惠券领取时间范围内", 409),
+    COUPON_TEMPLATE_NAME_DUPLICATE(60038, "优惠券模板名称已存在", 409),
+    COUPON_TEMPLATE_AMOUNT_INVALID(60039, "优惠券金额参数不合法", 400),
+    COUPON_TEMPLATE_VALID_INVALID(600390, "优惠券有效期参数不合法", 400),
 
     // ===== 用户优惠券/领取 6004x =====
     USER_COUPON_NOT_FOUND(60040, "用户优惠券不存在", 404),
