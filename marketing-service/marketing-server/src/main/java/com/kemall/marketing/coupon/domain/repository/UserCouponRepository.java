@@ -1,0 +1,52 @@
+package com.kemall.marketing.coupon.domain.repository;
+
+import com.kemall.common.contract.result.PageResult;
+import com.kemall.marketing.coupon.domain.model.ExpiredCouponRef;
+import com.kemall.marketing.coupon.domain.model.UserCoupon;
+import com.kemall.marketing.coupon.domain.model.UserCouponStatus;
+
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 用户优惠券仓储接口。
+ */
+public interface UserCouponRepository {
+
+    void save(UserCoupon coupon);
+
+    /** 行锁读取，用于撤销/过期等状态迁移。 */
+    Optional<UserCoupon> findByIdForUpdate(long tenantId, long couponId);
+
+    /** 按用户 + 券编码查询（校验归属）。 */
+    Optional<UserCoupon> findByCouponCode(long tenantId, long userId, String couponCode);
+
+    /**
+     * 管理端按券编码加锁读取；shopId 为 null 表示租户级可跨店铺操作。
+     */
+    Optional<UserCoupon> findByCouponCodeForUpdate(long tenantId, Long shopId, String couponCode);
+
+    /** 按领取幂等键查询（唯一键 uk_coupon_receive_request）。 */
+    Optional<UserCoupon> findByReceiveRequestId(long tenantId, String receiveRequestId);
+
+    /** 统计用户对某模板已领取数量（含所有状态，防重复领取）。 */
+    int countByUserAndTemplate(long tenantId, long userId, long templateId);
+
+    /** 批量统计用户对多个模板已领取数量，返回 templateId → count。 */
+    Map<Long, Integer> countByUserAndTemplates(long tenantId, long userId, Collection<Long> templateIds);
+
+    /** 分页查询用户的优惠券。 */
+    PageResult<UserCoupon> pageByUser(long tenantId, long userId, UserCouponStatus status, int page, int size);
+
+    /** 游标扫描已过期候选（status IN (0,1) AND valid_end_at <= now），跨租户。 */
+    List<ExpiredCouponRef> scanExpiredCandidates(long cursorId, LocalDateTime now, int limit);
+
+    /** 状态迁移为已过期并清空锁定字段，仅对 status IN (0,1) 生效。 */
+    int expire(long tenantId, long couponId);
+
+    /** 状态迁移为已撤销并清空锁定字段，仅对 status IN (0,1) 生效。 */
+    int revoke(long tenantId, long couponId, LocalDateTime revokedAt, String revokeReason);
+}

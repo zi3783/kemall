@@ -78,6 +78,37 @@ public class CouponTemplateRepositoryImpl implements CouponTemplateRepository {
         return PageResult.of(records, total == null ? 0L : total, page, size);
     }
 
+    @Override
+    public java.util.Map<Long, CouponTemplate> findByIds(long tenantId, java.util.Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return java.util.Map.of();
+        }
+        return mapper.findByIds(tenantId, ids).stream()
+                .map(this::toDomain)
+                .collect(java.util.stream.Collectors.toMap(CouponTemplate::getId, t -> t, (a, b) -> a));
+    }
+
+    @Override
+    public Optional<CouponTemplate> findById(long tenantId, long id) {
+        return Optional.ofNullable(toDomain(mapper.findById(tenantId, id)));
+    }
+
+    @Override
+    public PageResult<CouponTemplate> pageAvailable(long tenantId, long shopId,
+                                                    java.time.LocalDateTime now, int page, int size) {
+        long total = mapper.countAvailable(tenantId, shopId, now);
+        int safeSize = Math.max(size, 1);
+        int offset = Math.max((page - 1) * safeSize, 0);
+        var records = mapper.pageAvailable(tenantId, shopId, now, offset, safeSize)
+                .stream().map(this::toDomain).toList();
+        return PageResult.of(records, total, page, safeSize);
+    }
+
+    @Override
+    public int increaseIssuedCount(long tenantId, long shopId, long id, java.time.LocalDateTime now) {
+        return mapper.increaseIssuedCount(tenantId, shopId, id, now);
+    }
+
     private CouponTemplatePO toPO(CouponTemplate t) {
         CouponTemplatePO po = new CouponTemplatePO();
         po.setId(t.getId());

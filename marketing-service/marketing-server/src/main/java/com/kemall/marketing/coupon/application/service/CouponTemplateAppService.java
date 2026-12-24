@@ -306,13 +306,13 @@ public class CouponTemplateAppService {
             if (cmd.getValidStartAt() == null || cmd.getValidEndAt() == null
                     || !cmd.getValidEndAt().isAfter(cmd.getValidStartAt())
                     || cmd.getValidDays() != null) {
-                throw new MarketingBusinessException(MarketingErrorCode.COUPON_TEMPLATE_VALID_INVALID,
+                throw new MarketingBusinessException(MarketingErrorCode.COUPON_TEMPLATE_TIME_INVALID,
                         Map.of("validType", "FIXED_PERIOD"));
             }
         } else {
             if (cmd.getValidDays() == null || cmd.getValidDays() <= 0
                     || cmd.getValidStartAt() != null || cmd.getValidEndAt() != null) {
-                throw new MarketingBusinessException(MarketingErrorCode.COUPON_TEMPLATE_VALID_INVALID,
+                throw new MarketingBusinessException(MarketingErrorCode.COUPON_TEMPLATE_TIME_INVALID,
                         Map.of("validType", "AFTER_RECEIVE"));
             }
         }
