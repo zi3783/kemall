@@ -36,4 +36,10 @@ public interface ActivityRepository {
     List<Activity> page(ActivityQuery query, int offset, int limit);
 
     long count(ActivityQuery query);
+
+    /**
+     * 查询生效中的活动候选（status=ACTIVE、时间生效、已发布版本、店铺命中）。
+     */
+    List<Activity> findActiveCandidates(long tenantId, java.util.Collection<Long> shopIds,
+                                        java.time.LocalDateTime at);
 }

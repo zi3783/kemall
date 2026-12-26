@@ -61,6 +61,23 @@ public class ActivityRuleRepositoryImpl implements ActivityRuleRepository {
     }
 
     @Override
+    public List<ActivityRule> findByActivityIds(long tenantId, java.util.Collection<Long> activityIds,
+                                                java.util.Collection<Integer> ruleVersions) {
+        if (activityIds == null || activityIds.isEmpty()) {
+            return List.of();
+        }
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ActivityRulePO> wrapper =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        wrapper.eq(ActivityRulePO::getTenantId, tenantId)
+                .in(ActivityRulePO::getActivityId, activityIds);
+        if (ruleVersions != null && !ruleVersions.isEmpty()) {
+            wrapper.in(ActivityRulePO::getRuleVersion, ruleVersions);
+        }
+        wrapper.orderByAsc(ActivityRulePO::getPriority).orderByAsc(ActivityRulePO::getId);
+        return ruleMapper.selectList(wrapper).stream().map(this::toDomain).toList();
+    }
+
+    @Override
     public void replaceByVersion(long tenantId, long activityId, int ruleVersion, List<ActivityRule> rules) {
         // 先删范围，再删规则，最后批量插入新规则（固定顺序防死锁）
         scopeMapper.deleteByVersion(tenantId, activityId, ruleVersion);

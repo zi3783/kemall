@@ -65,6 +65,23 @@ public class ActivityScopeRepositoryImpl implements ActivityScopeRepository {
     }
 
     @Override
+    public List<ActivityScope> findByActivityIds(long tenantId, java.util.Collection<Long> activityIds,
+                                                 java.util.Collection<Integer> ruleVersions) {
+        if (activityIds == null || activityIds.isEmpty()) {
+            return List.of();
+        }
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ActivityScopePO> wrapper =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        wrapper.eq(ActivityScopePO::getTenantId, tenantId)
+                .in(ActivityScopePO::getActivityId, activityIds);
+        if (ruleVersions != null && !ruleVersions.isEmpty()) {
+            wrapper.in(ActivityScopePO::getRuleVersion, ruleVersions);
+        }
+        wrapper.orderByAsc(ActivityScopePO::getId);
+        return scopeMapper.selectList(wrapper).stream().map(this::toDomain).toList();
+    }
+
+    @Override
     public void replaceByRuleId(long tenantId, long ruleId, List<ActivityScope> scopes) {
         scopeMapper.deleteByRuleId(tenantId, ruleId);
         if (scopes != null && !scopes.isEmpty()) {

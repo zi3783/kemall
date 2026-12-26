@@ -30,6 +30,19 @@ public class CouponTemplateScopeRepositoryImpl implements CouponTemplateScopeRep
     }
 
     @Override
+    public List<CouponTemplateScope> findByTemplateIds(long tenantId, java.util.Collection<Long> templateIds) {
+        if (templateIds == null || templateIds.isEmpty()) {
+            return List.of();
+        }
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<CouponTemplateScopePO> wrapper =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        wrapper.eq(CouponTemplateScopePO::getTenantId, tenantId)
+                .in(CouponTemplateScopePO::getTemplateId, templateIds)
+                .orderByAsc(CouponTemplateScopePO::getId);
+        return mapper.selectList(wrapper).stream().map(this::toDomain).toList();
+    }
+
+    @Override
     public void replaceByTemplateId(long tenantId, long templateId, List<CouponTemplateScope> scopes) {
         mapper.deleteByTemplateId(tenantId, templateId);
         if (scopes != null && !scopes.isEmpty()) {

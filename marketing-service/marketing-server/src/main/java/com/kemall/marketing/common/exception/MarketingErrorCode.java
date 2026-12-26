@@ -63,6 +63,7 @@ public enum MarketingErrorCode implements ErrorCode {
     CALCULATION_STATUS_INVALID(60061, "营销计算当前状态不允许该操作", 409),
     CALCULATION_AMOUNT_INVALID(60062, "营销计算金额不合法", 400),
     CALCULATION_SNAPSHOT_INVALID(60063, "营销计算快照序列化失败", 500),
+    CALCULATION_INPUT_INVALID(60064, "营销计算入参不合法", 400),
 
     // ===== 权益使用 6007x =====
     PROMOTION_USAGE_NOT_FOUND(60070, "营销权益使用记录不存在", 404),

@@ -15,6 +15,12 @@ public interface ActivityScopeRepository {
 
     List<ActivityScope> findByVersion(long tenantId, long activityId, int ruleVersion);
 
+    /**
+     * 批量按活动 + 版本加载适用范围（营销计算预加载，避免 N+1）。
+     */
+    List<ActivityScope> findByActivityIds(long tenantId, java.util.Collection<Long> activityIds,
+                                          java.util.Collection<Integer> ruleVersions);
+
     List<ActivityScope> findByRuleId(long tenantId, long ruleId);
 
     /**

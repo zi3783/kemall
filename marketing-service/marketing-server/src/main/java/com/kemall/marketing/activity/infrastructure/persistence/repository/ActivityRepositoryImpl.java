@@ -56,6 +56,24 @@ public class ActivityRepositoryImpl implements ActivityRepository {
     }
 
     @Override
+    public List<Activity> findActiveCandidates(long tenantId, java.util.Collection<Long> shopIds,
+                                               java.time.LocalDateTime at) {
+        if (shopIds == null || shopIds.isEmpty()) {
+            return List.of();
+        }
+        LambdaQueryWrapper<ActivityPO> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ActivityPO::getTenantId, tenantId)
+                .in(ActivityPO::getShopId, shopIds)
+                .eq(ActivityPO::getStatus, ActivityStatus.ACTIVE.code())
+                .gt(ActivityPO::getRuleVersion, 0)
+                .le(ActivityPO::getStartAt, at)
+                .gt(ActivityPO::getEndAt, at)
+                .orderByDesc(ActivityPO::getShopId)
+                .orderByAsc(ActivityPO::getId);
+        return activityMapper.selectList(wrapper).stream().map(this::toDomain).toList();
+    }
+
+    @Override
     public Optional<Activity> findByActivityNoForUpdate(long tenantId, long shopId, String activityNo) {
         return Optional.ofNullable(toDomain(activityMapper.findByActivityNoForUpdate(tenantId, shopId, activityNo)));
     }
