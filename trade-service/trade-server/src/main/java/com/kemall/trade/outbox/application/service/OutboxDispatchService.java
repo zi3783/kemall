@@ -50,6 +50,8 @@ public class OutboxDispatchService {
     /** 退款状态变化事件 topic（aftersale-service 消费，推进售后退款进度） */
     public static final String TOPIC_REFUND_STATUS_CHANGED = "trade-refund-status-changed";
 
+    public static final String TOPIC_ORDER_CANCELLED = "trade-order-cancelled";
+
     private final OutboxRepository outboxRepository;
 
     private final OrderRepository orderRepository;
@@ -187,6 +189,9 @@ public class OutboxDispatchService {
         }
         if (OutboxMessage.EVENT_REFUND_STATUS_CHANGED.equals(eventType)) {
             return TOPIC_REFUND_STATUS_CHANGED;
+        }
+        if (OutboxMessage.EVENT_ORDER_CANCELLED.equals(eventType)) {
+            return TOPIC_ORDER_CANCELLED;
         }
         throw new IllegalArgumentException("未注册的事件类型: " + eventType);
     }

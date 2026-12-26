@@ -31,6 +31,9 @@ public class OutboxMessage {
     /** 事件类型：退款单状态变化（ aftersale-service 消费，推进售后退款进度） */
     public static final String EVENT_REFUND_STATUS_CHANGED = "REFUND_STATUS_CHANGED";
 
+    /** 事件类型：订单取消/关闭（marketing-service 消费，释放营销权益锁定） */
+    public static final String EVENT_ORDER_CANCELLED = "ORDER_CANCELLED";
+
     /** 事件 ID 前缀：创建支付单 */
     public static final String EVENT_ID_PREFIX_PAYMENT_CREATE = "PAYMENT-CREATE:";
 
@@ -42,6 +45,9 @@ public class OutboxMessage {
 
     /** 事件 ID 前缀：退款状态变化 */
     public static final String EVENT_ID_PREFIX_REFUND_STATUS = "REFUND-STATUS:";
+
+    /** 事件 ID 前缀：订单取消/关闭 */
+    public static final String EVENT_ID_PREFIX_ORDER_CANCELLED = "ORDER-CANCELLED:";
 
     public static final String AGGREGATE_ORDER = "ORDER";
 
@@ -195,5 +201,34 @@ public class OutboxMessage {
      */
     public static String refundStatusChangedEventId(String refundNo, int refundStatus) {
         return EVENT_ID_PREFIX_REFUND_STATUS + refundNo + ":" + refundStatus;
+    }
+
+    /**
+     * 订单取消/关闭事件（终态迁移同一事务写入）：nextRetryAt = now，立即投递。
+     *
+     * <p>marketing-service 消费后释放该订单已锁定的营销权益（优惠券锁定、活动占用）。</p>
+     */
+    public static OutboxMessage orderCancelled(String eventId, Long tenantId, Long shopId,
+                                               Long orderId, String payload) {
+        return OutboxMessage.builder()
+                .eventId(eventId)
+                .tenantId(tenantId)
+                .shopId(shopId)
+                .aggregateType(AGGREGATE_ORDER)
+                .aggregateId(orderId)
+                .eventType(EVENT_ORDER_CANCELLED)
+                .eventVersion(1)
+                .payload(payload)
+                .status(OutboxStatus.PENDING)
+                .retryCount(0)
+                .nextRetryAt(LocalDateTime.now())
+                .build();
+    }
+
+    /**
+     * 订单取消事件 ID（按订单号唯一：一个订单只发一次取消事件）。
+     */
+    public static String orderCancelledEventId(String orderNo) {
+        return EVENT_ID_PREFIX_ORDER_CANCELLED + orderNo;
     }
 }

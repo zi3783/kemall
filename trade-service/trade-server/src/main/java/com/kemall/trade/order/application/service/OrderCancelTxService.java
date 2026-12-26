@@ -178,6 +178,7 @@ public class OrderCancelTxService {
         markOperationSuccess(tenantId, OrderOperationType.CANCEL_ORDER, idempotencyKey,
                 "CLOSED", "未支付订单关闭完成");
         aggregateGroupIfPresent(tenantId, order.getOrderGroupId());
+        appendCancelledEvent(order, "未支付订单关闭，释放营销权益");
     }
 
     /**
@@ -442,6 +443,9 @@ public class OrderCancelTxService {
         aggregateGroupIfPresent(tenantId, order.getOrderGroupId());
         appendRefundStatusEvent(order, refundOrderId, refundNo, 3, refundAmount,
                 order.isFullyRefunded());
+        if (completeCancel) {
+            appendCancelledEvent(order, reason == null ? "退款完成订单取消，释放营销权益" : reason);
+        }
 
         TradeOrder latest = orderRepository.findByOrderNo(tenantId, orderNo).orElse(order);
         return RefundResult.builder()
@@ -604,6 +608,31 @@ public class OrderCancelTxService {
         markOperationSuccess(tenantId, OrderOperationType.CANCEL_ORDER, cancelKey,
                 "CANCELLED", "订单取消完成");
         aggregateGroupIfPresent(tenantId, order.getOrderGroupId());
+        appendCancelledEvent(order, reason == null ? "订单取消，释放营销权益" : reason);
+    }
+
+    /**
+     * 订单取消事件（marketing-service 消费后释放营销权益锁定），与终态迁移同一本地事务。
+     */
+    private void appendCancelledEvent(TradeOrder order, String reason) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("tenantId", order.getTenantId());
+        payload.put("shopId", order.getShopId());
+        payload.put("orderId", order.getId());
+        payload.put("orderNo", order.getOrderNo());
+        payload.put("reason", reason);
+        payload.put("occurredAtMillis", LocalDateTime.now()
+                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        try {
+            outboxRepository.save(OutboxMessage.orderCancelled(
+                    OutboxMessage.orderCancelledEventId(order.getOrderNo()),
+                    order.getTenantId(), order.getShopId(), order.getId(),
+                    objectMapper.writeValueAsString(payload)));
+        } catch (JsonProcessingException e) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_STATUS_INVALID,
+                    Map.of("rule", "order cancelled event serialize failed",
+                            "orderNo", String.valueOf(order.getOrderNo())));
+        }
     }
 
     // ------------------------------------------------------------------
