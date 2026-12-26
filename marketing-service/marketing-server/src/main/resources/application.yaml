@@ -111,6 +111,22 @@ marketing:
     # 待排查消息数量告警阈值（定时统计 status=FAILED）
     failed-alert-threshold: 10
 
+# Seata TCC：作为下单全局事务的参与方，Try 预占权益、Confirm 落使用记录、Cancel 释放
+seata:
+  enabled: true
+  application-id: marketing-service
+  tx-service-group: kemall-tx-group
+  enable-auto-data-source-proxy: true
+  service:
+    vgroup-mapping:
+      kemall-tx-group: DEFAULT
+  registry:
+    type: nacos
+    nacos:
+      server-addr: ${ke.addr:127.0.0.1}:8848
+      application: seata-server
+      group: DEFAULT_GROUP
+
 # 接口文档（仅开发期，生产包已剔除依赖）
 knife4j:
   enable: true

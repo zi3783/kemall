@@ -85,6 +85,11 @@
             <artifactId>dubbo-nacos-spring-boot-starter</artifactId>
             <version>${dubbo.version}</version>
         </dependency>
+        <!-- Seata TCC：作为下单全局事务的参与方，提供权益锁定分支（fence 模式，需 tcc_fence_log 表） -->
+        <dependency>
+            <groupId>org.apache.seata</groupId>
+            <artifactId>seata-spring-boot-starter</artifactId>
+        </dependency>
     </dependencies>
 
     <build>

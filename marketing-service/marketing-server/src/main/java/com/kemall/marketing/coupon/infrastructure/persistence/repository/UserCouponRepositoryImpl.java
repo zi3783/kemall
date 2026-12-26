@@ -111,6 +111,27 @@ public class UserCouponRepositoryImpl implements UserCouponRepository {
         return mapper.revoke(tenantId, couponId, revokedAt, revokeReason);
     }
 
+    @Override
+    public int lock(long tenantId, long couponId, String orderNo, LocalDateTime lockedAt,
+                    LocalDateTime lockExpiredAt) {
+        return mapper.lock(tenantId, couponId, orderNo, lockedAt, lockExpiredAt);
+    }
+
+    @Override
+    public int unlock(long tenantId, long couponId) {
+        return mapper.unlock(tenantId, couponId);
+    }
+
+    @Override
+    public int markUsed(long tenantId, long couponId, String orderNo, LocalDateTime usedAt) {
+        return mapper.markUsed(tenantId, couponId, orderNo, usedAt);
+    }
+
+    @Override
+    public java.util.List<UserCoupon> findLockedByOrderNo(long tenantId, String lockedOrderNo) {
+        return mapper.findLockedByOrderNo(tenantId, lockedOrderNo).stream().map(this::toDomain).toList();
+    }
+
     private UserCouponPO toPO(UserCoupon c) {
         UserCouponPO po = new UserCouponPO();
         po.setId(c.getId());

@@ -58,6 +58,17 @@ public interface UserCouponMapper extends BaseMapper<UserCouponPO> {
                                            @Param("shopId") Long shopId,
                                            @Param("couponCode") String couponCode);
 
+    /**
+     * 按锁定单号查询已锁定券（TCC Cancel 释放用），按主键升序固定加锁顺序。
+     */
+    @Select("""
+            SELECT * FROM user_coupon
+            WHERE tenant_id = #{tenantId} AND locked_order_no = #{lockedOrderNo} AND status = 1
+            ORDER BY id ASC
+            """)
+    List<UserCouponPO> findLockedByOrderNo(@Param("tenantId") long tenantId,
+                                           @Param("lockedOrderNo") String lockedOrderNo);
+
     @Select("""
             SELECT COUNT(*) FROM user_coupon
             WHERE tenant_id = #{tenantId} AND user_id = #{userId} AND template_id = #{templateId}
@@ -109,4 +120,44 @@ public interface UserCouponMapper extends BaseMapper<UserCouponPO> {
                @Param("couponId") long couponId,
                @Param("revokedAt") LocalDateTime revokedAt,
                @Param("revokeReason") String revokeReason);
+
+    /**
+     * 锁定（0未使用 → 1已锁定），TCC Try 阶段预占券。
+     */
+    @Update("""
+            UPDATE user_coupon
+            SET status = 1, locked_order_no = #{orderNo}, locked_at = #{lockedAt},
+                lock_expired_at = #{lockExpiredAt}, updated_at = NOW(3)
+            WHERE tenant_id = #{tenantId} AND id = #{couponId} AND status = 0
+            """)
+    int lock(@Param("tenantId") long tenantId,
+             @Param("couponId") long couponId,
+             @Param("orderNo") String orderNo,
+             @Param("lockedAt") LocalDateTime lockedAt,
+             @Param("lockExpiredAt") LocalDateTime lockExpiredAt);
+
+    /**
+     * 释放锁定（1已锁定 → 0未使用），清空锁定字段。
+     */
+    @Update("""
+            UPDATE user_coupon
+            SET status = 0, locked_order_no = NULL, locked_at = NULL, lock_expired_at = NULL, updated_at = NOW(3)
+            WHERE tenant_id = #{tenantId} AND id = #{couponId} AND status = 1
+            """)
+    int unlock(@Param("tenantId") long tenantId,
+               @Param("couponId") long couponId);
+
+    /**
+     * 核销（1已锁定 → 2已使用），清空锁定字段并写入核销字段。
+     */
+    @Update("""
+            UPDATE user_coupon
+            SET status = 2, used_order_no = #{orderNo}, used_at = #{usedAt},
+                locked_order_no = NULL, locked_at = NULL, lock_expired_at = NULL, updated_at = NOW(3)
+            WHERE tenant_id = #{tenantId} AND id = #{couponId} AND status = 1
+            """)
+    int markUsed(@Param("tenantId") long tenantId,
+                 @Param("couponId") long couponId,
+                 @Param("orderNo") String orderNo,
+                 @Param("usedAt") LocalDateTime usedAt);
 }

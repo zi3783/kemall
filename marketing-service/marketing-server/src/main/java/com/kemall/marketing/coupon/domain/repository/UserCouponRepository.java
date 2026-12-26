@@ -49,4 +49,16 @@ public interface UserCouponRepository {
 
     /** 状态迁移为已撤销并清空锁定字段，仅对 status IN (0,1) 生效。 */
     int revoke(long tenantId, long couponId, LocalDateTime revokedAt, String revokeReason);
+
+    /** 锁定（0→1），仅对 status=0 生效。 */
+    int lock(long tenantId, long couponId, String orderNo, LocalDateTime lockedAt, LocalDateTime lockExpiredAt);
+
+    /** 释放锁定（1→0），仅对 status=1 生效。 */
+    int unlock(long tenantId, long couponId);
+
+    /** 核销（1→2），仅对 status=1 生效。 */
+    int markUsed(long tenantId, long couponId, String orderNo, LocalDateTime usedAt);
+
+    /** 按锁定单号查询已锁定券（按主键升序）。 */
+    java.util.List<UserCoupon> findLockedByOrderNo(long tenantId, String lockedOrderNo);
 }

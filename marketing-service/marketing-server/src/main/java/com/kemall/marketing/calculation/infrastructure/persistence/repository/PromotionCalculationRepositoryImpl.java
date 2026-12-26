@@ -47,6 +47,27 @@ public class PromotionCalculationRepositoryImpl implements PromotionCalculationR
         return Optional.ofNullable(toDomain(mapper.findByCalculationNo(tenantId, calculationNo)));
     }
 
+    @Override
+    public Optional<PromotionCalculation> findByCalculationNoForUpdate(long tenantId, String calculationNo) {
+        return Optional.ofNullable(toDomain(mapper.findByCalculationNoForUpdate(tenantId, calculationNo)));
+    }
+
+    @Override
+    public int updateStatus(long tenantId, String calculationNo, CalculationStatus expected,
+                            CalculationStatus target, java.time.LocalDateTime confirmedAt) {
+        return mapper.updateStatus(tenantId, calculationNo, expected.code(), target.code(), confirmedAt);
+    }
+
+    @Override
+    public int releaseByOrderGroup(long tenantId, String orderGroupNo) {
+        return mapper.releaseByOrderGroup(tenantId, orderGroupNo);
+    }
+
+    @Override
+    public int confirmByOrderGroup(long tenantId, String orderGroupNo, java.time.LocalDateTime confirmedAt) {
+        return mapper.confirmByOrderGroup(tenantId, orderGroupNo, confirmedAt);
+    }
+
     private PromotionCalculation toDomain(PromotionCalculationPO po) {
         if (po == null) {
             return null;
