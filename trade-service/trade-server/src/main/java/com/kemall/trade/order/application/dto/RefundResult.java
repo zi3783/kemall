@@ -23,8 +23,11 @@ public class RefundResult {
     /** 累计已退金额（分） */
     private long totalRefundedAmount;
 
-    /** 是否已退满（退满后订单自动进入 60 已取消） */
+    /** 是否已退满（退满后退款成功事件到达时订单自动进入 60 已取消） */
     private boolean fullyRefunded;
+
+    /** 退款单状态码（2 退款处理中 / 3 退款成功 / 4 退款失败；异步受理后首次返回 2） */
+    private Integer refundStatus;
 
     /** 订单最终状态码 */
     private Integer status;

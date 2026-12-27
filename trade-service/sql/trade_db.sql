@@ -259,6 +259,8 @@ CREATE TABLE refund_order
     status TINYINT NOT NULL DEFAULT 0 COMMENT '0申请中1审核通过2退款处理中3退款成功4退款失败5已关闭',
     reason_type TINYINT NULL,
     reason VARCHAR(500) NULL,
+    skip_inventory_compensate TINYINT NOT NULL DEFAULT 0 COMMENT '是否跳过库存补偿入库：0否1是（售后退货退款已由验收环节入库）',
+    operation_key VARCHAR(128) NULL COMMENT '受理该退款的订单操作幂等键（异步结果消费时定位 order_operation）',
     request_hash CHAR(64) NOT NULL COMMENT '退款请求摘要，用于幂等参数校验',
     idempotency_key VARCHAR(128) NOT NULL COMMENT '退款业务请求幂等键',
     applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),

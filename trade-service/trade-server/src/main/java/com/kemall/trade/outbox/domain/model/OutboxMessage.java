@@ -28,6 +28,9 @@ public class OutboxMessage {
     /** 事件类型：订单已支付（支付成功入账后发布，履约服务消费创建履约单） */
     public static final String EVENT_ORDER_PAID = "ORDER_PAID";
 
+    /** 事件类型：退款请求（退款受理后投递，pay-service 消费执行退款；结果经 REFUND_RESULT 事件回传） */
+    public static final String EVENT_REFUND_REQUESTED = "REFUND_REQUESTED";
+
     /** 事件类型：退款单状态变化（ aftersale-service 消费，推进售后退款进度） */
     public static final String EVENT_REFUND_STATUS_CHANGED = "REFUND_STATUS_CHANGED";
 
@@ -42,6 +45,9 @@ public class OutboxMessage {
 
     /** 事件 ID 前缀：订单已支付 */
     public static final String EVENT_ID_PREFIX_ORDER_PAID = "ORDER-PAID:";
+
+    /** 事件 ID 前缀：退款请求 */
+    public static final String EVENT_ID_PREFIX_REFUND_REQUEST = "REFUND-REQUEST:";
 
     /** 事件 ID 前缀：退款状态变化 */
     public static final String EVENT_ID_PREFIX_REFUND_STATUS = "REFUND-STATUS:";
@@ -174,6 +180,36 @@ public class OutboxMessage {
      */
     public static String orderPaidEventId(String orderNo) {
         return EVENT_ID_PREFIX_ORDER_PAID + orderNo;
+    }
+
+    /**
+     * 退款请求事件（退款单建单同一事务写入）：nextRetryAt = now，立即投递。
+     *
+     * <p>pay-service 消费后执行退款（幂等键 REFUND:{tradeRefundOrderId}），
+     * 退款结果经 {@code pay-order-refund-result} 事件回传本服务落库。</p>
+     */
+    public static OutboxMessage refundRequested(String eventId, Long tenantId, Long shopId,
+                                                Long refundOrderId, String payload) {
+        return OutboxMessage.builder()
+                .eventId(eventId)
+                .tenantId(tenantId)
+                .shopId(shopId)
+                .aggregateType(AGGREGATE_REFUND)
+                .aggregateId(refundOrderId)
+                .eventType(EVENT_REFUND_REQUESTED)
+                .eventVersion(1)
+                .payload(payload)
+                .status(OutboxStatus.PENDING)
+                .retryCount(0)
+                .nextRetryAt(LocalDateTime.now())
+                .build();
+    }
+
+    /**
+     * 退款请求事件 ID（按退款单号唯一：一张退款单只发一次退款请求）。
+     */
+    public static String refundRequestedEventId(String refundNo) {
+        return EVENT_ID_PREFIX_REFUND_REQUEST + refundNo;
     }
 
     /**

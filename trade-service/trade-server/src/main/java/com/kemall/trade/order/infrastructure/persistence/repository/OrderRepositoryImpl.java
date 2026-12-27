@@ -191,6 +191,15 @@ public class OrderRepositoryImpl implements OrderRepository {
     }
 
     @Override
+    public Optional<TradeOrder> findById(long tenantId, long orderId) {
+        TradeOrderPO po = orderMapper.selectById(orderId);
+        if (po == null || po.getTenantId() == null || po.getTenantId() != tenantId) {
+            return Optional.empty();
+        }
+        return Optional.of(assemble(tenantId, List.of(po)).get(0));
+    }
+
+    @Override
     public Optional<TradeOrder> findByOrderNoForUpdate(long tenantId, String orderNo) {
         return Optional.ofNullable(orderMapper.selectByOrderNoForUpdate(tenantId, orderNo))
                 .map(po -> assemble(tenantId, List.of(po)).get(0));

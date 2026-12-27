@@ -174,7 +174,8 @@ public class AftersaleCommandAppService {
         rpc.setRefundAmount(result.getRefundAmount());
         rpc.setTotalRefundedAmount(result.getTotalRefundedAmount());
         rpc.setFullyRefunded(result.isFullyRefunded());
-        rpc.setRefundStatus(3);
+        // 异步退款：仅受理，返回退款单当前状态（2 处理中）；终态由 trade-refund-status-changed 事件推进
+        rpc.setRefundStatus(result.getRefundStatus() == null ? 2 : result.getRefundStatus());
         return rpc;
     }
 

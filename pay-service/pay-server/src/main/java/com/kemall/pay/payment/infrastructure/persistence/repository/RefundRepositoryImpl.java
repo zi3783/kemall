@@ -57,6 +57,11 @@ public class RefundRepositoryImpl implements RefundRepository {
     }
 
     @Override
+    public java.util.List<Refund> findByStatus(int status, int limit) {
+        return refundMapper.selectByStatus(status, limit).stream().map(this::toDomain).toList();
+    }
+
+    @Override
     public Optional<Refund> findByTradeRefundOrderForUpdate(long tenantId, long tradeRefundOrderId) {
         return Optional.ofNullable(refundMapper.selectByTradeRefundOrderForUpdate(tenantId, tradeRefundOrderId))
                 .map(this::toDomain);

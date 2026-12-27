@@ -95,7 +95,11 @@ T2：锁 payment → 锁 attempt → 终态转移 + payment.markPaid/markFailed 
 
 `repayPayment(idempotencyKey, paymentNo, providerType, paymentMethod)`：余额通道收敛 → 锁 payment → 校验不存在 pending/processing 的 attempt → 新建 `attempt_no = max+1` → 同样两段事务执行。余额收敛见第 10.3 节。
 
-### 3.4 退款（两段事务）
+### 3.4 退款（事件触发，两段事务）
+
+**入口**：`TradeRefundRequestConsumer` 消费 Trade 的 `trade-refund-request` 事件
+（幂等键 `REFUND:{tradeRefundOrderId}`），调用 `PayRefundAppService.refund`；
+Trade 不再同步 RPC 调用退款。
 
 ```
 T1：门闩(CREATE_REFUND) → 锁 payment
@@ -106,11 +110,31 @@ T1：门闩(CREATE_REFUND) → 锁 payment
 T2：锁 payment → refund → attempt
     → 成功：refund 2 + payment.commitRefund（按累计已退 → 5/6）
     → 明确失败：refund 3 + payment.releaseRefund（释放预占，状态不动）
-    → 结果未知：refund 5，预占保持，拒绝重新执行（避免重复退款）
+    → 结果未知：refund 5，预占保持，本次不再执行（防重复退款）
     → outbox REFUND_RESULT → pay-order-refund-result
 ```
 
 加锁顺序统一为 **payment → refund → refund_attempt**，两段事务一致，无死锁环。
+
+**已存在退款单的幂等语义**（消费者重复投递 / 重放）：已成功、结果未知（5）、
+明确失败（3）、已关闭（4）均**原样返回既有状态**（不再抛异常），由消费者提交位点；
+结果未知由 3.5 的收敛任务补发终态事件。
+
+### 3.5 未知结果收敛任务（`PayRefundUnknownRetryJob`）
+
+退款请求事件消费者对 `refund.status=5(UNKNOWN)` 直接提交位点（避免毒消息阻塞分区），
+由定时任务兜底收敛：
+
+```
+扫描 refund.status=5（updated_at 升序，batch=pay.refund.unknown-retry.batch-size）
+→ prepareUnknownRetryTx：refund FOR UPDATE（仍为 UNKNOWN 才处理）
+   → 新建 refund_attempt(max+1)、refund 置 2 处理中 → commit
+→ 通道重跑（事务外）→ completeRefundTx 落终态
+→ 成功/失败补发 REFUND_RESULT（Trade 据此推进终态）；再次未知则等下一轮
+```
+
+并发控制：Redisson 锁 `pay:job:refund-unknown-retry`（多实例单轮互斥），
+调度周期 `pay.refund.unknown-retry-interval-millis`（默认 60s）。
 
 ## 4. RPC 契约（`PayRpcService`）
 
@@ -124,16 +148,25 @@ T2：锁 payment → refund → attempt
 | `repayPayment(idempotencyKey, paymentNo, providerType, paymentMethod)` | 重新支付（新建 attempt max+1；余额通道先收敛上一 attempt） |
 | `refund(idempotencyKey, request)` | 发起退款 |
 
-`refund` 返回 `RefundRpcInfo.refundStatus`：`2` 成功，`3/4` 明确失败（可识别为不再重试），`0/1/5` 结果未定（调用方应以同幂等键重放）。
+`refund` 由 `TradeRefundRequestConsumer` 消费事件触发；返回 `RefundRpcInfo.refundStatus`：
+`2` 成功，`3/4` 明确失败，`5` 结果未知（消费者提交位点，由 3.5 收敛任务补发结果）。
 
 ## 5. 事件与 Topic
 
+**入站（消费）**
+
+| Topic | 生产方 | 消费者 | 用途 |
+| --- | --- | --- | --- |
+| `trade-refund-request` | trace-service | `TradeRefundRequestConsumer` | 退款请求（异步退款执行入口），幂等键 `REFUND:{tradeRefundOrderId}` |
+| `pay-order-payment-created` | trace-service | `OrderPaymentCreateConsumer` | 创建支付单（订单下单后异步建单） |
+
+**出站（投递）**
 | 事件 | Topic | 订阅方 | 用途 |
 | --- | --- | --- | --- |
 | `PAYMENT_CREATED` | `pay-order-payment-created` | trace-service | 终结订单支付记录占位（8 支付单创建中） |
 | `PAYMENT_SUCCESS` | `pay-order-payment-success` | trace-service | 驱动订单入账（20 待支付 → 30 已支付） |
 | `PAYMENT_FAILED` | `pay-order-payment-failed` | trace-service | 标记支付记录失败（仅记日志） |
-| `REFUND_RESULT` | `pay-order-refund-result` | trace-service / account-service | 交易侧退款留口（落库以同步 RPC 为准）；账户服务仅消费 `providerType=ACCOUNT && refundStatus=2` 做余额退款入账 |
+| `REFUND_RESULT` | `pay-order-refund-result` | trace-service / account-service | 交易侧退款落库（异步退款闭环）；账户服务仅消费 `providerType=ACCOUNT && refundStatus=2` 做余额退款入账 |
 
 余额退款载荷新增字段：`providerType`、`paymentMethod`、`accountId`（原支付成功 attempt 的
 通道账户回执，余额退款入账目标）、`currency`；交易侧既有字段不变。

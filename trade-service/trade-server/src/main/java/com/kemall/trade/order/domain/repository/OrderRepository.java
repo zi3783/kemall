@@ -43,6 +43,11 @@ public interface OrderRepository {
     Optional<TradeOrder> findByOrderNo(long tenantId, String orderNo);
 
     /**
+     * 按主键查询（含租户校验，非锁定读）：退款结果事件消费时由 refund_order.order_id 反查订单。
+     */
+    Optional<TradeOrder> findById(long tenantId, long orderId);
+
+    /**
      * 按订单号加行锁查询（取消/关闭等状态迁移串行化）。
      */
     Optional<TradeOrder> findByOrderNoForUpdate(long tenantId, String orderNo);

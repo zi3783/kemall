@@ -48,6 +48,12 @@ public class RefundOrderRepositoryImpl implements RefundOrderRepository {
     }
 
     @Override
+    public Optional<RefundOrder> findById(long refundOrderId) {
+        return Optional.ofNullable(refundOrderMapper.selectById(refundOrderId))
+                .map(this::toDomainWithItems);
+    }
+
+    @Override
     public Optional<RefundOrder> findByIdempotencyKey(long tenantId, String idempotencyKey) {
         return Optional.ofNullable(refundOrderMapper.selectByIdempotencyKey(tenantId, idempotencyKey))
                 .map(this::toDomainWithItems);
@@ -57,8 +63,10 @@ public class RefundOrderRepositoryImpl implements RefundOrderRepository {
         RefundOrder refundOrder = RefundOrder.restore(po.getId(), po.getTenantId(), po.getShopId(),
                 po.getOrderId(), po.getOrderPaymentRecordId(), po.getRefundNo(), po.getPayRefundNo(),
                 po.getUserId(), po.getRefundType(), po.getRefundAmount(), po.getCurrency(),
-                po.getStatus(), po.getReasonType(), po.getReason(), po.getRequestHash(),
-                po.getIdempotencyKey(), po.getAppliedAt(), po.getCompletedAt());
+                po.getStatus(), po.getReasonType(), po.getReason(),
+                po.getSkipInventoryCompensate() != null && po.getSkipInventoryCompensate() == 1,
+                po.getOperationKey(),
+                po.getRequestHash(), po.getIdempotencyKey(), po.getAppliedAt(), po.getCompletedAt());
         refundOrder.setCreatedAt(po.getCreatedAt());
         refundOrder.setUpdatedAt(po.getUpdatedAt());
         List<RefundOrderItemPO> items = refundOrderItemMapper.selectByRefundOrderId(po.getId());
@@ -82,6 +90,8 @@ public class RefundOrderRepositoryImpl implements RefundOrderRepository {
         po.setStatus(refundOrder.getStatus() == null ? null : refundOrder.getStatus().code());
         po.setReasonType(refundOrder.getReasonType());
         po.setReason(refundOrder.getReason());
+        po.setSkipInventoryCompensate(refundOrder.isSkipInventoryCompensate() ? 1 : 0);
+        po.setOperationKey(refundOrder.getOperationKey());
         po.setRequestHash(refundOrder.getRequestHash());
         po.setIdempotencyKey(refundOrder.getIdempotencyKey());
         po.setAppliedAt(refundOrder.getAppliedAt());

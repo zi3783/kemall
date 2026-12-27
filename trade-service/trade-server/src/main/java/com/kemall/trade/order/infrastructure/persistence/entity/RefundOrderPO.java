@@ -44,6 +44,12 @@ public class RefundOrderPO extends BasePO {
 
     private String reason;
 
+    /** 是否跳过库存补偿：0 否 1 是（售后退货退款由验收环节入库） */
+    private Integer skipInventoryCompensate;
+
+    /** 受理该退款的订单操作幂等键 */
+    private String operationKey;
+
     private String requestHash;
 
     private String idempotencyKey;

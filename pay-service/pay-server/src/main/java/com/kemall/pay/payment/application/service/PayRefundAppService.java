@@ -114,7 +114,7 @@ public class PayRefundAppService {
         } else {
             ProviderRefundResult result;
             try {
-                result = providerGateway.refund(buildGatewayRequest(seed.refund(), seed.attempt(), request));
+                result = providerGateway.refund(buildGatewayRequest(seed.refund(), seed.attempt()));
             } catch (Exception e) {
                 log.error("[PAY][REFUND] 通道退款抛异常 refundNo={} paymentNo={}",
                         seed.refund().getRefundNo(), paymentNo, e);
@@ -160,15 +160,13 @@ public class PayRefundAppService {
                 return new RefundSeed(existing, null, true);
             }
             if (existing.getStatus() == RefundStatus.UNKNOWN) {
-                // 结果未知必须以同一 request_no 查询确认，重新执行可能造成重复退款
-                throw new PayBusinessException(PayErrorCode.PAY_REFUND_STATUS_INVALID,
-                        Map.of("refundNo", existing.getRefundNo(), "rule",
-                                "result unknown, query required"));
+                // 结果未知：本次不重复执行（防重复退款），原样返回由定时任务用同身份收敛后补发结果事件
+                log.warn("[PAY][REFUND] 退款结果未知，返回既有状态等待收敛 refundNo={}", existing.getRefundNo());
+                return new RefundSeed(existing, null, true);
             }
             if (!existing.getStatus().isResumable()) {
-                // 3 明确失败 / 4 已关闭：需交易侧以新退款单重新发起
-                throw new PayBusinessException(PayErrorCode.PAY_REFUND_STATUS_INVALID,
-                        Map.of("refundNo", existing.getRefundNo(), "status", existing.getStatus().code()));
+                // 3 明确失败 / 4 已关闭：幂等返回既有终态（结果事件已在当时投递）
+                return new RefundSeed(existing, null, true);
             }
             // 续跑：复用进行中的尝试，或新建 attempt(max+1)
             RefundAttempt attempt = refundAttemptRepository
@@ -260,6 +258,59 @@ public class PayRefundAppService {
     }
 
     // ------------------------------------------------------------------
+    // 未知结果收敛（定时任务调用）
+    // ------------------------------------------------------------------
+
+    /**
+     * 收敛结果未知的退款单（定时任务调用）：新建 attempt(max+1) 重跑通道执行，
+     * 结果落库并在成功/失败时补发 {@code REFUND_RESULT} 事件。
+     *
+     * <p>安全性：退款单已是 UNKNOWN（同一 Trade 退款单唯一），重跑不改变业务身份；
+     * 通道侧幂等由退款单号/账户幂等键保证。再次未知则继续等待下一轮扫描。</p>
+     *
+     * @return 本次结果；退款单不存在或已非 UNKNOWN 时返回 null（无需处理）
+     */
+    public RefundRpcInfo retryUnknownRefund(String refundNo) {
+        RefundRetrySeed seed = selfProvider.getObject().prepareUnknownRetryTx(refundNo);
+        if (seed == null) {
+            return null;
+        }
+        ProviderRefundResult result;
+        try {
+            result = providerGateway.refund(buildGatewayRequest(seed.refund(), seed.attempt()));
+        } catch (Exception e) {
+            log.error("[PAY][REFUND] 未知结果收敛重试抛异常 refundNo={}", refundNo, e);
+            result = ProviderRefundResult.unknown(buildErrorRaw(e));
+        }
+        RefundRpcInfo info = selfProvider.getObject()
+                .completeRefundTx(seed.refund().getRefundNo(), seed.attempt().getId(), result);
+        outboxImmediateTrigger.trigger();
+        log.info("[PAY][REFUND] 未知结果收敛完成 refundNo={} status={}", refundNo, info.getRefundStatus());
+        return info;
+    }
+
+    /**
+     * 未知结果收敛段①：退款单仍为 UNKNOWN 时新建 attempt 并置处理中（行锁串行化）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RefundRetrySeed prepareUnknownRetryTx(String refundNo) {
+        Refund refund = refundRepository.findByRefundNoForUpdate(refundNo).orElse(null);
+        if (refund == null || refund.getStatus() != RefundStatus.UNKNOWN) {
+            return null;
+        }
+        Payment payment = paymentRepository.findByPaymentNo(refund.getPaymentNo()).orElse(null);
+        String providerType = payment == null ? DEFAULT_PROVIDER_TYPE : refundProviderType(payment);
+        int nextNo = refundAttemptRepository.findMaxAttemptNo(refund.getId()).orElse(0) + 1;
+        RefundAttempt attempt = RefundAttempt.pending(IdWorker.getId(), refund.getTenantId(),
+                refund.getId(), refund.getRefundNo(), nextNo, refund.getRefundAmount(), providerType);
+        attempt.beginExecute(buildRequestSnapshot(attempt, refund));
+        refundAttemptRepository.save(attempt);
+        refund.markProcessing();
+        refundRepository.update(refund);
+        return new RefundRetrySeed(refund, attempt);
+    }
+
+    // ------------------------------------------------------------------
     // 内部
     // ------------------------------------------------------------------
 
@@ -294,8 +345,7 @@ public class PayRefundAppService {
                 ? AccountFundGateway.PROVIDER_TYPE_ACCOUNT : DEFAULT_PROVIDER_TYPE;
     }
 
-    private ProviderRefundRequest buildGatewayRequest(Refund refund, RefundAttempt attempt,
-                                                      RefundRpcRequest request) {
+    private ProviderRefundRequest buildGatewayRequest(Refund refund, RefundAttempt attempt) {
         ProviderRefundRequest req = new ProviderRefundRequest();
         req.setProviderType(attempt.getProviderType());
         req.setRequestNo(attempt.getRequestNo());
@@ -459,5 +509,11 @@ public class PayRefundAppService {
      * 段① 结果：退款单 + 本次执行尝试；skipExecution=true 表示该退款单已成功，无需再调通道。
      */
     public record RefundSeed(Refund refund, RefundAttempt attempt, boolean skipExecution) {
+    }
+
+    /**
+     * 未知结果收敛段① 结果：退款单 + 新建的执行尝试。
+     */
+    public record RefundRetrySeed(Refund refund, RefundAttempt attempt) {
     }
 }

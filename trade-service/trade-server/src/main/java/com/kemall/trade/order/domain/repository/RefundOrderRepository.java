@@ -22,6 +22,11 @@ public interface RefundOrderRepository {
     Optional<RefundOrder> findByIdForUpdate(long refundOrderId);
 
     /**
+     * 按主键查询（含明细，非锁定读）：退款结果事件消费时定位退款单。
+     */
+    Optional<RefundOrder> findById(long refundOrderId);
+
+    /**
      * 按业务幂等键查询（uk_refund_idempotency）。
      */
     Optional<RefundOrder> findByIdempotencyKey(long tenantId, String idempotencyKey);

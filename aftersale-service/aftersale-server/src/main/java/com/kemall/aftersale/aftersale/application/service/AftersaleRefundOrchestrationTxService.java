@@ -172,14 +172,15 @@ public class AftersaleRefundOrchestrationTxService {
                 "发起退款编排：退款单 " + result.getRefundNo()
                         + "，金额 " + record.getRefundAmount(), now));
 
-        // 同步成功（Trade 当前实现 refundStatus=3）：直接推进明细与主单终态
+        // 异步退款：Trade 仅受理（refundStatus=2 处理中），退款进度由 trade-refund-status-changed
+        // 事件经 TradeRefundStatusConsumer 推进（成功 110 / 失败回 80），此处不再同步判终态
         if (record.getStatus() == RefundRecordStatus.SUCCESS) {
             refundProgressTxService.onRefundSuccess(command.tenantId(), result.getRefundNo());
         } else if (record.getStatus() == RefundRecordStatus.FAILED
                 || record.getStatus() == RefundRecordStatus.CLOSED) {
-            // 同步失败（兜底，理论不发生）：回滚明细与主单状态
+            // 兜底：Trade 同步返回未成功（正常异步链路由事件驱动）
             refundProgressTxService.onRefundFailed(command.tenantId(), result.getRefundNo(),
-                    "Trade 同步返回未成功", record.getStatus());
+                    "Trade 受理退款未成功", record.getStatus());
         }
 
         operationGate.markSuccess(operationId, order.getId(),

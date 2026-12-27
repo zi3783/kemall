@@ -90,20 +90,39 @@ Confirm 内写两条 outbox：`trade-order-payment-create`（pay 消费建支付
 | 1 支付中 | 直接返回处理中，不重复扣款 |
 | 2/3/5/6/7 | `45067` 订单当前状态不可发起支付 |
 
-### 3.4 退款（两阶段）
+### 3.4 退款（异步受理）
 
 ```
-本地事务 A：锁订单 → 校验可退 → 建 refund_order(2 退款处理中) + 明细 + 操作记录
-Pay 退款 RPC：携带 tradeRefundOrderId / tradeRefundNo（幂等键 REFUND:{key}）
-库存补偿入库：幂等键 COMPENSATE:{key}（独立补偿，禁止用释放语义）
-本地事务 B：明细/支付记录/订单金额累计 + 退款单成功回写(pay_refund_no, 3) → 退满转 60 已取消
+本地事务 A（一次提交）：
+  锁订单 → 校验可退 → 建 refund_order(2 退款处理中) + 明细 + 操作记录
+  → outbox REFUND_REQUESTED（eventId=REFUND-REQUEST:{refundNo}，uk 防重）
+→ 立即返回「已受理」（refundStatus=2），并触发 outbox 即时投递
+      ↓ Kafka trade-refund-request（key=refundNo）
+pay-service 执行退款（幂等键 REFUND:{tradeRefundOrderId}）
+      ↓ Kafka pay-order-refund-result
+PayRefundResultConsumer（本服务）
+  ├ refundStatus=2 成功：
+  │    库存补偿入库（事务外，幂等键 COMPENSATE:{refundOrderId}；退货款跳过标记见 refund_order.skip_inventory_compensate）
+  │    → 本地事务 B：明细/支付记录/订单金额累计 + 退款单成功回写(pay_refund_no, 3) → 退满转 60 已取消
+  │    → outbox REFUND_STATUS_CHANGED(3) + ORDER_CANCELLED
+  ├ refundStatus=3/4 失败/关闭：退款单置 4 + 操作记录可重试失败（订单停留 80 取消中，可同幂等键重试）
+  └ refundStatus=0/1/5：静默跳过（pay 侧收敛任务补发终态结果）
 ```
 
-失败分派：Pay 返回 `2` 成功落库；`3/4` 明确失败 → 退款单 4 退款失败；`0/1/5` 与通道异常 → 保留 2 处理中，操作记录可重试，调用方以同幂等键重放。
+幂等：退款请求事件 `uk_outbox_event_id`（同一退款单只发一次）；结果消费以
+退款单已成功/已终态直接跳过；库存补偿以退款单为幂等键。
+`refund_order.operation_key` 记录受理该退款的订单操作幂等键，供结果消费侧定位 `order_operation`。
 
 ### 3.5 取消
 
-统一取消引擎（`CancellationApplicationService`）按状态机推进：可退款时走 3.4 的全额退款，无可退金额时直接 `completeCancelledWithoutRefund` 到 60 已取消。
+统一取消引擎（`CancellationApplicationService`）按状态机推进：
+
+- **未支付**：直接关闭（70 已关闭 / 60 已取消）；
+- **已支付**：仅**受理**退款（见 3.4），订单停留 **80 取消中**，
+  退款成功事件到达后由 3.4 的事务 B 推进到 60 已取消；无可退金额时直接
+  `completeCancelledWithoutRefund`；
+- **订单组**：子订单受理成功即计入，组状态按子订单聚合（退款期间保持 60 取消中，
+  待子订单退款成功后聚合到 70 已取消 / 80 部分取消）。
 
 ## 4. HTTP 接口
 

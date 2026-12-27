@@ -47,6 +47,9 @@ public class OutboxDispatchService {
     /** 订单已支付事件 topic（fulfill-service 消费，创建履约单） */
     public static final String TOPIC_ORDER_PAID = "trade-order-paid";
 
+    /** 退款请求 topic（pay-service 消费，执行退款；结果经 pay-order-refund-result 回传） */
+    public static final String TOPIC_REFUND_REQUEST = "trade-refund-request";
+
     /** 退款状态变化事件 topic（aftersale-service 消费，推进售后退款进度） */
     public static final String TOPIC_REFUND_STATUS_CHANGED = "trade-refund-status-changed";
 
@@ -186,6 +189,9 @@ public class OutboxDispatchService {
         }
         if (OutboxMessage.EVENT_ORDER_PAID.equals(eventType)) {
             return TOPIC_ORDER_PAID;
+        }
+        if (OutboxMessage.EVENT_REFUND_REQUESTED.equals(eventType)) {
+            return TOPIC_REFUND_REQUEST;
         }
         if (OutboxMessage.EVENT_REFUND_STATUS_CHANGED.equals(eventType)) {
             return TOPIC_REFUND_STATUS_CHANGED;

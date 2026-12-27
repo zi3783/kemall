@@ -35,4 +35,15 @@ public interface RefundMapper extends BaseMapper<RefundPO> {
             """)
     RefundPO selectByTradeRefundOrderForUpdate(@Param("tenantId") long tenantId,
                                                @Param("tradeRefundOrderId") long tradeRefundOrderId);
+
+    /**
+     * 按状态扫描（未知结果收敛任务用），按更新时间升序避免同一批反复取到同一单。
+     */
+    @Select("""
+            SELECT * FROM refund
+            WHERE status = #{status}
+            ORDER BY updated_at ASC
+            LIMIT #{limit}
+            """)
+    java.util.List<RefundPO> selectByStatus(@Param("status") int status, @Param("limit") int limit);
 }

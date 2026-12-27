@@ -15,6 +15,9 @@ public interface RefundOrderMapper extends BaseMapper<RefundOrderPO> {
     @Select("SELECT * FROM refund_order WHERE id = #{refundOrderId} AND deleted = 0 FOR UPDATE")
     RefundOrderPO selectByIdForUpdate(@Param("refundOrderId") long refundOrderId);
 
+    @Select("SELECT * FROM refund_order WHERE id = #{refundOrderId} AND deleted = 0")
+    RefundOrderPO selectById(@Param("refundOrderId") long refundOrderId);
+
     @Select("""
             SELECT * FROM refund_order
             WHERE tenant_id = #{tenantId} AND idempotency_key = #{idempotencyKey} AND deleted = 0

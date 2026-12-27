@@ -143,8 +143,9 @@ public class CancellationApplicationService {
 
         try {
             if (prep.paid()) {
+                // 已支付：仅受理退款（异步），订单停留 80 取消中，退款成功事件到达后推进 60 已取消
                 refundAppService.refundForCancellation(command, orderNo, key);
-                return CancelResult.builder().orderNo(orderNo).status(60).build();
+                return CancelResult.builder().orderNo(orderNo).status(80).build();
             }
             closePaymentIfAny(tenantId, orderNo, command.getReasonType());
             releaseIfReserved(tenantId, orderNo, prep.shopId());
@@ -207,8 +208,8 @@ public class CancellationApplicationService {
                         child.orderNo(), e);
             }
         }
-        boolean allSucceeded = success == prep.children().size();
-        txService.finishGroupCancel(tenantId, groupNo, key, allSucceeded);
+        boolean allAccepted = success == prep.children().size();
+        int groupStatus = txService.finishGroupCancel(tenantId, groupNo, key);
 
         if (success == 0 && !prep.children().isEmpty()) {
             throw new OrderGroupBusinessException(OrderGroupErrorCode.GROUP_CANCEL_PARTIAL_FAILED,
@@ -216,8 +217,8 @@ public class CancellationApplicationService {
         }
         return CancelResult.builder()
                 .groupNo(groupNo)
-                .groupStatus(allSucceeded ? 70 : 80)
-                .partial(!allSucceeded)
+                .groupStatus(groupStatus)
+                .partial(!allAccepted)
                 .cancelledCount(success)
                 .build();
     }

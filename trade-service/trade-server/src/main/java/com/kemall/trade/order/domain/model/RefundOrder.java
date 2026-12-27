@@ -45,6 +45,12 @@ public class RefundOrder {
 
     private String reason;
 
+    /** 是否跳过库存补偿入库（售后退货退款已由验收环节入库；异步退款由结果消费侧读取） */
+    private boolean skipInventoryCompensate;
+
+    /** 受理该退款的订单操作幂等键（异步结果消费时定位 order_operation） */
+    private String operationKey;
+
     private String requestHash;
 
     private String idempotencyKey;
@@ -65,8 +71,9 @@ public class RefundOrder {
     public static RefundOrder start(Long id, Long tenantId, Long shopId, Long orderId,
                                     Long orderPaymentRecordId, String refundNo, Long userId,
                                     RefundType refundType, long refundAmount, String currency,
-                                    Integer reasonType, String reason, String requestHash,
-                                    String idempotencyKey, LocalDateTime appliedAt) {
+                                    Integer reasonType, String reason, boolean skipInventoryCompensate,
+                                    String operationKey, String requestHash, String idempotencyKey,
+                                    LocalDateTime appliedAt) {
         if (refundAmount <= 0) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_REFUND_AMOUNT_EXCEEDED,
                     Map.of("refundAmount", refundAmount));
@@ -85,6 +92,8 @@ public class RefundOrder {
         refundOrder.status = RefundOrderStatus.PROCESSING;
         refundOrder.reasonType = reasonType;
         refundOrder.reason = reason;
+        refundOrder.skipInventoryCompensate = skipInventoryCompensate;
+        refundOrder.operationKey = operationKey;
         refundOrder.requestHash = requestHash;
         refundOrder.idempotencyKey = idempotencyKey;
         refundOrder.appliedAt = appliedAt;
@@ -97,9 +106,10 @@ public class RefundOrder {
     public static RefundOrder restore(Long id, Long tenantId, Long shopId, Long orderId,
                                       Long orderPaymentRecordId, String refundNo, String payRefundNo,
                                       Long userId, Integer refundType, Long refundAmount, String currency,
-                                      Integer status, Integer reasonType, String reason, String requestHash,
-                                      String idempotencyKey, LocalDateTime appliedAt,
-                                      LocalDateTime completedAt) {
+                                      Integer status, Integer reasonType, String reason,
+                                      boolean skipInventoryCompensate, String operationKey,
+                                      String requestHash, String idempotencyKey,
+                                      LocalDateTime appliedAt, LocalDateTime completedAt) {
         RefundOrder refundOrder = new RefundOrder();
         refundOrder.id = id;
         refundOrder.tenantId = tenantId;
@@ -115,6 +125,8 @@ public class RefundOrder {
         refundOrder.status = RefundOrderStatus.fromCode(status);
         refundOrder.reasonType = reasonType;
         refundOrder.reason = reason;
+        refundOrder.skipInventoryCompensate = skipInventoryCompensate;
+        refundOrder.operationKey = operationKey;
         refundOrder.requestHash = requestHash;
         refundOrder.idempotencyKey = idempotencyKey;
         refundOrder.appliedAt = appliedAt;
@@ -221,6 +233,20 @@ public class RefundOrder {
 
     public String getReason() {
         return reason;
+    }
+
+    /**
+     * 是否跳过库存补偿入库（售后退货退款由验收环节入库，退款结果消费侧据此跳过补偿）。
+     */
+    public boolean isSkipInventoryCompensate() {
+        return skipInventoryCompensate;
+    }
+
+    /**
+     * 受理该退款的订单操作幂等键（异步结果消费时定位 order_operation，缺失时回退退款单幂等键）。
+     */
+    public String getOperationKey() {
+        return operationKey;
     }
 
     public String getRequestHash() {
