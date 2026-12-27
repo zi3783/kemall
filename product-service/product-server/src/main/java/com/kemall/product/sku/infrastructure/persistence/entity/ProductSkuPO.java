@@ -46,6 +46,9 @@ public class ProductSkuPO extends BasePO {
     /** 1=启用，0=禁用 */
     private Integer status;
 
+    /** 销售模式：1 普通销售 2 秒杀专供 */
+    private Integer saleMode;
+
     @TableLogic
     private Integer deleted;
 }

@@ -121,7 +121,8 @@ public class OrderSettlementAppService {
         long total = 0L;
         for (CheckoutLineInfo line : lines) {
             ProductSkuSnapshotRpcInfo snapshot = snapshots.get(line.getSkuId());
-            checkoutGroupSupport.assertSkuSellable(snapshot, tenantId, group.getShopId(), line.getSkuId());
+            checkoutGroupSupport.assertSkuSellable(snapshot, tenantId, group.getShopId(), line.getSkuId(),
+                    ProductSkuSnapshotRpcInfo.SALE_MODE_NORMAL);
             long unitPrice = snapshot.getSalePrice() == null ? 0L : snapshot.getSalePrice();
             int quantity = line.getQuantity() == null ? 0 : line.getQuantity();
             long lineAmount = unitPrice * quantity;

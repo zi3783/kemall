@@ -149,6 +149,25 @@ PayRefundResultConsumer（本服务）
 - **订单组**：子订单受理成功即计入，组状态按子订单聚合（退款期间保持 60 取消中，
   待子订单退款成功后聚合到 70 已取消 / 80 部分取消）。
 
+### 3.6 秒杀下单（Kafka 消费，复用 TCC）
+
+```
+Kafka topic: seckill-order-created（消息中心从 Redis Stream 转发）
+载荷：requestNo / tenantId / shopId / userId / activityId / seckillSkuId / skuId / quantity
+
+  1. 读 seckill:req:{requestNo}，非 "1"（成功）直接 ack 丢弃
+  2. 读 seckill:sku:{seckillSkuId} 快照（价格以此为准）并校验租户/店铺/活动/SKU/时间窗/状态
+  3. product 快照校验：SKU 可售 + sale_mode=2（秒杀专供）
+  4. 构造单店铺订单（order_source=2，记录 seckill_* 字段，价格=Redis 秒杀价，无营销优惠）
+  5. 复用 GlobalOrderCreateExecutor：库存 TCC 冻结 → 本地落单 → 支付单 outbox → 超时关单事件
+```
+
+- **渠道隔离**：`product_sku.sale_mode` 双向校验（普通链路只买 1、秒杀链路只买 2），库存层不区分渠道，靠商品集合互斥避免争抢；
+- **地址**：`SeckillReceiverProvider` 测试桩（`trace.seckill.receiver-stub.*`），地址模块接入后替换实现；
+- **幂等**：Redis 请求状态 → `uk_seckill_request(tenant_id, seckill_request_no)` → TCC CREATE_ORDER 操作记录 + `uk_order_no`；
+- **ack 策略**：请求非成功 / 业务失败 / 唯一键冲突 → ack；基础设施异常 → 不 ack 交容器重试；
+- **阶段一缺口**：下单失败与超时关单不回补 Redis 秒杀配额，按「配额总数 − 订单数 − Redis 剩余」后期对账回补。
+
 ## 4. HTTP 接口
 
 | 方法 | 路径 | 说明 |
@@ -179,6 +198,7 @@ PayRefundResultConsumer（本服务）
 | 消费 | `pay-order-payment-success` | 订单入账 20 → 30 |
 | 消费 | `pay-order-payment-failed` | 标记支付失败 |
 | 消费 | `pay-order-refund-result` | 退款结果留口 |
+| 消费 | `seckill-order-created` | 秒杀下单（消息中心从 Redis Stream 转发；价格读 Redis，地址用测试桩） |
 
 ### Outbox 投递机制
 
@@ -217,6 +237,12 @@ PayRefundResultConsumer（本服务）
 | 45073 | 结算结果已失效，请重新结算（状态/过期/分组或价格变动） |
 | 45074 | 缺少结算试算结果（calculationNo 为空或不属于当前用户） |
 | 45075 | 结算结果已被使用（单号已占用，需重新结算） |
+| 45080 | 秒杀消息内容非法 |
+| 45081 | 秒杀请求未成功，忽略本次消息 |
+| 45082 | 秒杀商品不可售 |
+| 45084 | 秒杀配置缺失或活动已结束 |
+| 45085 | 该商品仅支持秒杀购买（普通链路遇到 `sale_mode=2`） |
+| 45086 | 非秒杀商品不支持秒杀下单（秒杀链路遇到 `sale_mode!=2`） |
 
 ## 8. 配置要点
 

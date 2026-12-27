@@ -112,7 +112,7 @@ graph TD
 | Nacos | `172.24.223.134:8848`（dev） | `ke.addr`；网关默认回退 `127.0.0.1` |
 | MySQL | `172.24.223.134:3306`，库 `iam_db` / `inventory_db` / `trade_db` / `pay_db` / `fulfill_db` / `aftersale_db` / `account_db` / `marketing_db` | 各服务 `spring.datasource.*` |
 | MySQL | `172.24.223.134:3307`，库 `product_db` | product-service / data-sync-service 的 `spring.datasource.*` |
-| Kafka | `172.24.223.134:9092`，Topic `product_sync_version`（同步）、`trade-order-payment-create` / `trade-order-timeout` / `trade-order-paid` / `trade-order-cancelled` / `pay-order-payment-*` / `pay-order-refund-result`（交易支付）、`fulfillment-order-created` / `fulfillment-order-shipped` / `fulfillment-shipment-created` / `fulfillment-order-received`（履约） | data-sync-service / trace-service / pay-service / fulfill-service / marketing-service 的 `spring.kafka.*` |
+| Kafka | `172.24.223.134:9092`，Topic `product_sync_version`（同步）、`trade-order-payment-create` / `trade-order-timeout` / `trade-order-paid` / `trade-order-cancelled` / `pay-order-payment-*` / `pay-order-refund-result`（交易支付）、`seckill-order-created`（秒杀下单）、`fulfillment-order-created` / `fulfillment-order-shipped` / `fulfillment-shipment-created` / `fulfillment-order-received`（履约） | data-sync-service / trace-service / pay-service / fulfill-service / marketing-service 的 `spring.kafka.*` |
 | Elasticsearch | `172.24.223.134:9200`，别名 `kemall_spu` | search-service / data-sync-service 的 `kemall.elasticsearch.*` |
 | Redis | `172.24.223.134:6379`，db `0` | 网关与 IAM 的 `spring.data.redis.*` |
 

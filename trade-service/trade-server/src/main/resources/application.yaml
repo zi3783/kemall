@@ -109,6 +109,17 @@ trace:
   order:
     # 支付超时时间（分钟）：Confirm 阶段写 outbox 超时事件，到期扫描投递 Kafka 自动关单
     payment-timeout-minutes: 30
+  seckill:
+    # 秒杀订单收货地址测试桩（地址模块接入前使用，见 SeckillReceiverProviderStub）
+    receiver-stub:
+      name: 秒杀测试收货人
+      phone: "13800000000"
+      country: CN
+      state: 上海市
+      city: 上海市
+      district: 浦东新区
+      address: 秒杀测试地址 1 号
+      postal-code: "200120"
   outbox:
     # 事务提交后立即投递 outbox（消除 30 秒轮询延迟）；false 则退回纯定时扫描兜底
     immediate-dispatch-enabled: true

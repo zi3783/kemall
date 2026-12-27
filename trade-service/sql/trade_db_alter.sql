@@ -169,3 +169,19 @@ ALTER TABLE trade_order
     ADD COLUMN marketing_calculation_no VARCHAR(64) NULL
     COMMENT '营销结算试算批次号（Marketing 服务引用）' AFTER deducted_at;
 
+-- =============================================================================
+-- 秒杀下单：订单来源标记与请求幂等键
+-- =============================================================================
+
+-- order_source：1 普通下单 2 秒杀下单
+-- seckill_request_no：秒杀请求号，唯一键作为「不落 seckill_request 表」后的持久化防重依据
+--   （MySQL 唯一键允许多个 NULL，普通订单不受影响）
+ALTER TABLE trade_order
+    ADD COLUMN order_source TINYINT NOT NULL DEFAULT 1 COMMENT '1普通 2秒杀' AFTER marketing_calculation_no,
+    ADD COLUMN seckill_request_no VARCHAR(64) NULL COMMENT '秒杀请求号' AFTER order_source,
+    ADD COLUMN seckill_activity_id BIGINT NULL COMMENT '秒杀活动ID' AFTER seckill_request_no,
+    ADD COLUMN seckill_sku_id BIGINT NULL COMMENT '秒杀商品ID' AFTER seckill_activity_id,
+    ADD UNIQUE KEY uk_seckill_request (tenant_id, seckill_request_no),
+    ADD CONSTRAINT chk_order_source CHECK (order_source IN (1, 2));
+
+

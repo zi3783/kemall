@@ -100,6 +100,7 @@ public class SkuSnapshotQueryAppService {
                 spu == null ? null : spu.getTenantId(),
                 spu == null ? null : spu.getShopId(),
                 categoryId,
-                spu == null ? null : spu.getBrandId());
+                spu == null ? null : spu.getBrandId(),
+                sku.getSaleMode() == null ? 1 : sku.getSaleMode());
     }
 }

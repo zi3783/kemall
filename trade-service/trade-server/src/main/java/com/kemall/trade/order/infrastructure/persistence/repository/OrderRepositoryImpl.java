@@ -206,6 +206,12 @@ public class OrderRepositoryImpl implements OrderRepository {
     }
 
     @Override
+    public Optional<TradeOrder> findBySeckillRequestNo(long tenantId, String requestNo) {
+        return Optional.ofNullable(orderMapper.selectBySeckillRequestNo(tenantId, requestNo))
+                .map(this::toDomain);
+    }
+
+    @Override
     public List<TradeOrder> findByOrderNos(long tenantId, List<String> orderNos) {
         if (orderNos == null || orderNos.isEmpty()) {
             return List.of();
@@ -295,6 +301,10 @@ public class OrderRepositoryImpl implements OrderRepository {
                 ? null : order.getReservationStatus().code());
         po.setDeductedAt(order.getDeductedAt());
         po.setMarketingCalculationNo(order.getMarketingCalculationNo());
+        po.setOrderSource(order.getOrderSource() == null ? TradeOrder.SOURCE_NORMAL : order.getOrderSource());
+        po.setSeckillRequestNo(order.getSeckillRequestNo());
+        po.setSeckillActivityId(order.getSeckillActivityId());
+        po.setSeckillSkuId(order.getSeckillSkuId());
         po.setVersion(order.getVersion());
         return po;
     }
@@ -329,6 +339,10 @@ public class OrderRepositoryImpl implements OrderRepository {
                 .reservationStatus(OrderReservationStatus.fromCode(po.getReservationStatus()))
                 .deductedAt(po.getDeductedAt())
                 .marketingCalculationNo(po.getMarketingCalculationNo())
+                .orderSource(po.getOrderSource())
+                .seckillRequestNo(po.getSeckillRequestNo())
+                .seckillActivityId(po.getSeckillActivityId())
+                .seckillSkuId(po.getSeckillSkuId())
                 .version(po.getVersion())
                 .createdAt(po.getCreatedAt())
                 .updatedAt(po.getUpdatedAt())

@@ -68,17 +68,31 @@ public class CheckoutGroupSupport {
     }
 
     /**
-     * 校验 SKU 可售且归属当前租户/店铺。
+     * 校验 SKU 可售、归属当前租户/店铺，且销售模式与下单链路一致。
+     *
+     * <p>销售模式为商品层渠道隔离：普通链路只能买 {@code sale_mode=1}，秒杀链路只能买
+     * {@code sale_mode=2}；库存不区分渠道，靠商品集合互斥保证两条链路不争抢同一份库存。</p>
      */
-    public void assertSkuSellable(ProductSkuSnapshotRpcInfo snapshot, long tenantId, long shopId, long skuId) {
+    public void assertSkuSellable(ProductSkuSnapshotRpcInfo snapshot, long tenantId, long shopId,
+                                  long skuId, int expectedSaleMode) {
         boolean sellable = snapshot != null
                 && Integer.valueOf(1).equals(snapshot.getSkuStatus())
                 && Integer.valueOf(1).equals(snapshot.getSpuStatus())
                 && snapshot.getSpuTenantId() != null && snapshot.getSpuTenantId() == tenantId
                 && snapshot.getSpuShopId() != null && snapshot.getSpuShopId() == shopId;
-        if (!sellable) {
-            throw new OrderBusinessException(OrderErrorCode.ORDER_SKU_SNAPSHOT_INVALID,
-                    Map.of("skuId", String.valueOf(skuId)));
+        if (sellable) {
+            int saleMode = snapshot.getSaleMode() == null
+                    ? ProductSkuSnapshotRpcInfo.SALE_MODE_NORMAL : snapshot.getSaleMode();
+            if (saleMode != expectedSaleMode) {
+                throw new OrderBusinessException(
+                        expectedSaleMode == ProductSkuSnapshotRpcInfo.SALE_MODE_SECKILL
+                                ? OrderErrorCode.ORDER_NOT_SECKILL_SKU
+                                : OrderErrorCode.ORDER_SALE_MODE_CONFLICT,
+                        Map.of("skuId", String.valueOf(skuId), "saleMode", saleMode));
+            }
+            return;
         }
+        throw new OrderBusinessException(OrderErrorCode.ORDER_SKU_SNAPSHOT_INVALID,
+                Map.of("skuId", String.valueOf(skuId)));
     }
 }

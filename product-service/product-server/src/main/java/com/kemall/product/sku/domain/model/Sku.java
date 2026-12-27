@@ -24,6 +24,12 @@ public class Sku {
     /** 禁用 */
     public static final int STATUS_DISABLED = 0;
 
+    /** 销售模式：普通销售（只能走普通下单链路） */
+    public static final int SALE_MODE_NORMAL = 1;
+
+    /** 销售模式：秒杀专供（只能走秒杀链路） */
+    public static final int SALE_MODE_SECKILL = 2;
+
     private Long id;
 
     private Long tenantId;
@@ -54,6 +60,9 @@ public class Sku {
     private Integer weightGram;
 
     private Integer status;
+
+    /** 销售模式：1 普通销售 2 秒杀专供 */
+    private Integer saleMode;
 
     private LocalDateTime createdAt;
 

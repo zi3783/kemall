@@ -128,6 +128,7 @@ public class SkuRepositoryImpl implements SkuRepository {
         po.setCurrency(sku.getCurrency());
         po.setWeightGram(sku.getWeightGram());
         po.setStatus(sku.getStatus());
+        po.setSaleMode(sku.getSaleMode() == null ? Sku.SALE_MODE_NORMAL : sku.getSaleMode());
         po.setDeleted(0);
         skuMapper.insert(po);
         sku.setId(po.getId());
@@ -190,6 +191,7 @@ public class SkuRepositoryImpl implements SkuRepository {
                 .currency(po.getCurrency())
                 .weightGram(po.getWeightGram())
                 .status(po.getStatus())
+                .saleMode(po.getSaleMode())
                 .createdAt(po.getCreatedAt())
                 .updatedAt(po.getUpdatedAt())
                 .build();

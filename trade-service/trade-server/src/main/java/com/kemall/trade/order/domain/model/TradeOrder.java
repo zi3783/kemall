@@ -86,6 +86,24 @@ public class TradeOrder {
     /** 营销结算试算批次号（跨服务引用，便于优惠追溯与对账） */
     private String marketingCalculationNo;
 
+    /** 订单来源：1 普通下单 2 秒杀下单 */
+    private Integer orderSource;
+
+    /** 秒杀请求号（orderSource=2 时必填，唯一键防重） */
+    private String seckillRequestNo;
+
+    /** 秒杀活动 ID */
+    private Long seckillActivityId;
+
+    /** 秒杀商品 ID（seckill_sku.id） */
+    private Long seckillSkuId;
+
+    /** 订单来源：普通下单 */
+    public static final int SOURCE_NORMAL = 1;
+
+    /** 订单来源：秒杀下单 */
+    public static final int SOURCE_SECKILL = 2;
+
     /** 乐观锁版本（common-data OptimisticLockerInnerInterceptor） */
     private Integer version;
 
@@ -128,6 +146,7 @@ public class TradeOrder {
                 .paymentDeadline(paymentDeadline)
                 .timeoutMessageStatus(TimeoutMessageStatus.NOT_DISPATCHED)
                 .reservationStatus(OrderReservationStatus.NONE)
+                .orderSource(SOURCE_NORMAL)
                 .version(0)
                 .items(new ArrayList<>())
                 .discounts(new ArrayList<>())

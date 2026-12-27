@@ -265,7 +265,8 @@ public class OrderCreateAppService {
         long expectedDiscount = 0L;
         for (CheckoutLineInfo line : group.getLines()) {
             ProductSkuSnapshotRpcInfo snapshot = snapshots.get(line.getSkuId());
-            checkoutGroupSupport.assertSkuSellable(snapshot, tenantId, group.getShopId(), line.getSkuId());
+            checkoutGroupSupport.assertSkuSellable(snapshot, tenantId, group.getShopId(), line.getSkuId(),
+                    ProductSkuSnapshotRpcInfo.SALE_MODE_NORMAL);
             long unitPrice = snapshot.getSalePrice() == null ? 0L : snapshot.getSalePrice();
             long quantity = line.getQuantity() == null ? 0 : line.getQuantity();
             MarketingCalculation.Line calcLine = lineBySku.get(line.getSkuId());

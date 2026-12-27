@@ -21,6 +21,16 @@ public interface TradeOrderMapper extends BaseMapper<TradeOrderPO> {
             """)
     TradeOrderPO selectByOrderNo(@Param("tenantId") long tenantId, @Param("orderNo") String orderNo);
 
+    /**
+     * 按秒杀请求号查询（秒杀消息重投幂等判据，依赖 uk_seckill_request）。
+     */
+    @Select("""
+            SELECT * FROM trade_order
+            WHERE tenant_id = #{tenantId} AND seckill_request_no = #{requestNo}
+            LIMIT 1
+            """)
+    TradeOrderPO selectBySeckillRequestNo(@Param("tenantId") long tenantId, @Param("requestNo") String requestNo);
+
     @Select("""
             SELECT * FROM trade_order
             WHERE tenant_id = #{tenantId} AND order_no = #{orderNo}

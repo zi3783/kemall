@@ -55,6 +55,7 @@ public class ProductCatalogRpcServiceImpl implements ProductCatalogRpcService {
                 .spuShopId(s.spuShopId())
                 .categoryId(s.categoryId())
                 .brandId(s.brandId())
+                .saleMode(s.saleMode())
                 .build();
     }
 }

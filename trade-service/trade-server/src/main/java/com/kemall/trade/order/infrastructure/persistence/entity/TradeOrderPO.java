@@ -77,6 +77,18 @@ public class TradeOrderPO extends BasePO {
     /** 营销结算试算批次号（Marketing 服务引用） */
     private String marketingCalculationNo;
 
+    /** 订单来源：1 普通下单 2 秒杀下单 */
+    private Integer orderSource;
+
+    /** 秒杀请求号 */
+    private String seckillRequestNo;
+
+    /** 秒杀活动 ID */
+    private Long seckillActivityId;
+
+    /** 秒杀商品 ID */
+    private Long seckillSkuId;
+
     @Version
     private Integer version;
 

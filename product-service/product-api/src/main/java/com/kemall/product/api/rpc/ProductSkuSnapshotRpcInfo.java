@@ -61,4 +61,13 @@ public class ProductSkuSnapshotRpcInfo implements Serializable {
 
     /** SPU 品牌，营销计算匹配品牌范围使用 */
     private Long brandId;
+
+    /** 销售模式：1 普通销售（仅普通下单链路） 2 秒杀专供（仅秒杀链路） */
+    private Integer saleMode;
+
+    /** 销售模式：普通销售 */
+    public static final int SALE_MODE_NORMAL = 1;
+
+    /** 销售模式：秒杀专供 */
+    public static final int SALE_MODE_SECKILL = 2;
 }

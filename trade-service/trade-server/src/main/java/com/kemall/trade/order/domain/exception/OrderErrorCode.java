@@ -82,6 +82,18 @@ public enum OrderErrorCode implements ErrorCode {
     ORDER_SETTLEMENT_REQUIRED(45074, "缺少结算试算结果", 400),
 
     ORDER_SETTLEMENT_CONSUMED(45075, "结算结果已被使用，请重新结算", 409),
+
+    ORDER_SECKILL_MESSAGE_INVALID(45080, "秒杀消息内容非法", 400),
+
+    ORDER_SECKILL_REQUEST_NOT_READY(45081, "秒杀请求未成功，忽略本次消息", 409),
+
+    ORDER_SECKILL_SKU_UNAVAILABLE(45082, "秒杀商品不可售", 409),
+
+    ORDER_SECKILL_CONFIG_EXPIRED(45084, "秒杀配置缺失或活动已结束", 409),
+
+    ORDER_SALE_MODE_CONFLICT(45085, "该商品仅支持秒杀购买", 409),
+
+    ORDER_NOT_SECKILL_SKU(45086, "非秒杀商品不支持秒杀下单", 409),
     ;
 
     private final Integer code;

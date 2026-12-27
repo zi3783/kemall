@@ -76,7 +76,6 @@ CREATE TABLE trade_order
     reservation_id BIGINT NULL COMMENT 'Inventory预占ID，跨服务引用',
     reservation_status TINYINT NOT NULL DEFAULT 0 COMMENT '0无1预占2已扣减3已释放4过期5未知',
     deducted_at DATETIME(3) NULL,
-    marketing_calculation_no VARCHAR(64) NULL COMMENT '营销结算试算批次号（Marketing 服务引用）',
     version INT NOT NULL DEFAULT 0,
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (3) ON UPDATE CURRENT_TIMESTAMP (3),

@@ -25,6 +25,8 @@ public record SkuSnapshot(
         /** SPU 主类目（平台类目优先），供营销计算匹配分类范围 */
         Long categoryId,
         /** SPU 品牌 */
-        Long brandId
+        Long brandId,
+        /** 销售模式：1 普通销售 2 秒杀专供 */
+        Integer saleMode
 ) {
 }

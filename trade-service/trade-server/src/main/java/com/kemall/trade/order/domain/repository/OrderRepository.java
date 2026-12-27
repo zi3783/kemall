@@ -58,6 +58,11 @@ public interface OrderRepository {
     List<TradeOrder> findByOrderNos(long tenantId, List<String> orderNos);
 
     /**
+     * 按秒杀请求号查询订单（秒杀消息重投时的幂等判据，依赖 uk_seckill_request）。
+     */
+    Optional<TradeOrder> findBySeckillRequestNo(long tenantId, String requestNo);
+
+    /**
      * 订单组全部子订单（按 id 升序，组取消稳定顺序）。
      */
     List<TradeOrder> findByGroupId(long tenantId, long orderGroupId);
