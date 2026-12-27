@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.kemall.common.contract.result.PageResult;
 import com.kemall.marketing.coupon.domain.model.ExpiredCouponRef;
+import com.kemall.marketing.coupon.domain.model.ExpiredLockRef;
 import com.kemall.marketing.coupon.domain.model.ReceiveType;
 import com.kemall.marketing.coupon.domain.model.UserCoupon;
 import com.kemall.marketing.coupon.domain.model.UserCouponStatus;
@@ -98,6 +99,13 @@ public class UserCouponRepositoryImpl implements UserCouponRepository {
     public List<ExpiredCouponRef> scanExpiredCandidates(long cursorId, LocalDateTime now, int limit) {
         return mapper.scanExpiredCandidates(cursorId, now, limit).stream()
                 .map(po -> new ExpiredCouponRef(po.getTenantId(), po.getCouponId()))
+                .toList();
+    }
+
+    @Override
+    public List<ExpiredLockRef> scanExpiredLockCandidates(long cursorId, LocalDateTime now, int limit) {
+        return mapper.scanExpiredLockCandidates(cursorId, now, limit).stream()
+                .map(po -> new ExpiredLockRef(po.getTenantId(), po.getCouponId(), po.getLockedOrderNo()))
                 .toList();
     }
 

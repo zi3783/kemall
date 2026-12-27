@@ -21,6 +21,10 @@ public record SkuSnapshot(
         /** 0 草稿 / 1 上架 / 2 下架；null 表示 SPU 不存在或已删除 */
         Integer spuStatus,
         Long spuTenantId,
-        Long spuShopId
+        Long spuShopId,
+        /** SPU 主类目（平台类目优先），供营销计算匹配分类范围 */
+        Long categoryId,
+        /** SPU 品牌 */
+        Long brandId
 ) {
 }

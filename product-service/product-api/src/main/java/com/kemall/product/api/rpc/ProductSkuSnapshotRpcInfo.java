@@ -55,4 +55,10 @@ public class ProductSkuSnapshotRpcInfo implements Serializable {
 
     /** SPU 所属店铺 */
     private Long spuShopId;
+
+    /** SPU 主类目（平台类目优先），营销计算匹配分类范围使用 */
+    private Long categoryId;
+
+    /** SPU 品牌，营销计算匹配品牌范围使用 */
+    private Long brandId;
 }

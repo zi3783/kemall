@@ -4,12 +4,15 @@ import com.kemall.product.query.application.view.SkuSnapshot;
 import com.kemall.product.sku.domain.model.Sku;
 import com.kemall.product.sku.domain.repository.SkuRepository;
 import com.kemall.product.spu.domain.model.ProductSpu;
+import com.kemall.product.spu.domain.model.SpuCategoryLink;
+import com.kemall.product.spu.domain.repository.SpuCategoryRepository;
 import com.kemall.product.spu.domain.repository.SpuRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,6 +32,8 @@ public class SkuSnapshotQueryAppService {
     private final SkuRepository skuRepository;
 
     private final SpuRepository spuRepository;
+
+    private final SpuCategoryRepository spuCategoryRepository;
 
     /**
      * 按 SKU ID 批量查询商品快照。
@@ -58,12 +63,27 @@ public class SkuSnapshotQueryAppService {
                 : spuRepository.findByIdsGlobal(spuIds).stream()
                         .collect(Collectors.toMap(ProductSpu::getId, Function.identity(), (a, b) -> a));
 
+        // 批量查 SPU 主类目（category_type 升序 → sort_no 升序 → id 升序，取每个 SPU 首条）
+        Map<Long, Long> categoryBySpu = spuIds.isEmpty()
+                ? Collections.emptyMap()
+                : categoryBySpu(spuCategoryRepository.findBySpuIdsGlobal(spuIds));
+
         return skus.stream()
-                .map(sku -> toSnapshot(sku, spuMap.get(sku.getSpuId())))
+                .map(sku -> toSnapshot(sku, spuMap.get(sku.getSpuId()), categoryBySpu.get(sku.getSpuId())))
                 .toList();
     }
 
-    private SkuSnapshot toSnapshot(Sku sku, ProductSpu spu) {
+    private Map<Long, Long> categoryBySpu(List<SpuCategoryLink> links) {
+        Map<Long, Long> result = new HashMap<>(links.size() * 2);
+        for (SpuCategoryLink link : links) {
+            if (link.getSpuId() != null && link.getCategoryId() != null) {
+                result.putIfAbsent(link.getSpuId(), link.getCategoryId());
+            }
+        }
+        return result;
+    }
+
+    private SkuSnapshot toSnapshot(Sku sku, ProductSpu spu, Long categoryId) {
         return new SkuSnapshot(
                 sku.getId(),
                 sku.getSpuId(),
@@ -78,6 +98,8 @@ public class SkuSnapshotQueryAppService {
                 spu == null ? null : spu.getMainImage(),
                 spu == null ? null : spu.getProductStatus(),
                 spu == null ? null : spu.getTenantId(),
-                spu == null ? null : spu.getShopId());
+                spu == null ? null : spu.getShopId(),
+                categoryId,
+                spu == null ? null : spu.getBrandId());
     }
 }

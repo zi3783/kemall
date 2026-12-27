@@ -47,6 +47,16 @@ public class PromotionUsageRepositoryImpl implements PromotionUsageRepository {
     }
 
     @Override
+    public long countLockedByOrderGroup(long tenantId, String orderGroupNo) {
+        return mapper.countLockedByOrderGroup(tenantId, orderGroupNo);
+    }
+
+    @Override
+    public long countActiveByCoupon(long tenantId, long couponId) {
+        return mapper.countActiveByCoupon(tenantId, couponId);
+    }
+
+    @Override
     public boolean existsByOrderGroup(long tenantId, String orderGroupNo) {
         return mapper.countLockedByOrderGroup(tenantId, orderGroupNo) > 0;
     }

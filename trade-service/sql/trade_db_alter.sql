@@ -159,3 +159,13 @@ CREATE TABLE after_sale_lock
     CONSTRAINT chk_lock_status CHECK (status IN (1, 2)),
     CONSTRAINT chk_lock_qty CHECK (locked_qty > 0)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '售后数量预留记录';
+
+-- =============================================================================
+-- 营销结算试算（marketing-service）：下单只查询结算结果，不再试算
+-- =============================================================================
+
+-- 结算试算批次号：一张试算只能下一单，落库便于优惠追溯、对账与问题定位
+ALTER TABLE trade_order
+    ADD COLUMN marketing_calculation_no VARCHAR(64) NULL
+    COMMENT '营销结算试算批次号（Marketing 服务引用）' AFTER deducted_at;
+

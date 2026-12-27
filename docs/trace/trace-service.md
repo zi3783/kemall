@@ -29,6 +29,8 @@ trace-service 是交易域服务：下单（Seata TCC：库存预占 + 订单落
 
 一订单对应一个 `order_payment_record`（重新支付时新增 attempt，`payment_attempt_no` 递增）。
 
+`marketing_calculation_no` 记录结算试算批次号（Marketing 服务引用）：一张试算只能下一单，用于优惠金额追溯与对账；优惠明细落在 `order_discount`（`discount_type` 1 活动 / 2 优惠券）。
+
 ### 2.2 支付记录 `order_payment_record`
 
 | `payment_status` | 含义 |
@@ -56,14 +58,37 @@ trace-service 是交易域服务：下单（Seata TCC：库存预占 + 订单落
 
 ## 3. 关键链路
 
-### 3.1 下单（Seata TCC）
+### 3.1 结算试算 → 下单（Seata TCC）
+
+**结算（只试算，不落交易库）**：`POST /v1/trace/orders/settlement`
 
 ```
-Try   ：库存预占（inventory RPC）
+cart 结算预览 + product SKU 快照（含 categoryId/brandId）
+→ 生成 orderGroupNo（多店铺）与每店铺 orderNo（"TO"+雪花）
+→ marketing CalculationRpcService.calculate（PREVIEW 快照，10 分钟有效）
+→ 返回 calculationNo + 逐店铺 原价/活动优惠/券优惠/应付 + expiresAt
+```
+
+订单号在结算时预生成：营销 Confirm 按快照订单号写 `promotion_usage`，支付/取消事件又按真实订单号回查，必须一致。
+
+**下单（只查不算）**：`POST /v1/trace/orders` 携带 `calculationNo`
+
+```
+cart 预览 → marketing getByCalculationNo
+→ 校验矩阵：PREVIEW 状态 / 未过期 / 店铺分组与行数一致 / 明细原价=单价×数量 / 单号未被占用
+→ 明细优惠（活动+券）落 item.discount_amount → order_discount → 金额三等式校验
+→ Seata 全局事务
+```
+
+```
+Try   ：营销权益锁定（marketing TCC tryLock，仅 totalDiscount>0 时建分支）
+        → 库存预占（inventory RPC，shopId 升序，all-or-nothing）
 Confirm：创建订单 + 明细 + 订单组 + 支付记录占位(status=8) + outbox(创建支付单 + 支付超时)
          → 事务提交后立即投递（30s 定时兜底）
-Cancel ：库存/预占释放 + 订单关闭
+Cancel ：营销券解锁 + 库存/预占释放 + 订单关闭
 ```
+
+校验矩阵任一失败：`45073`（结算结果已失效）/`45072`（金额不一致）/`45074`（缺少结算结果）/`45075`（结算结果已被使用）。
 
 Confirm 内写两条 outbox：`trade-order-payment-create`（pay 消费建支付单）与 `trade-order-timeout`（`next_retry_at = payment_deadline`，到期后投递触发自动关单）。
 
@@ -128,8 +153,9 @@ PayRefundResultConsumer（本服务）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/v1/trace/orders` | 创建订单（TCC） |
-| POST | `/v1/trace/order-groups` | 创建订单组 |
+| POST | `/v1/trace/orders/settlement` | **结算试算（产出 calculationNo）** |
+| POST | `/v1/trace/orders` | 创建订单（TCC，需 calculationNo） |
+| POST | `/v1/trace/order-groups` | 创建订单组（TCC，需 calculationNo） |
 | GET | `/v1/trace/orders` | 消费者订单列表 |
 | GET | `/v1/trace/orders/{orderNo}` | 订单详情 |
 | GET | `/v1/trace/order-groups` / `{groupNo}` | 订单组查询 |
@@ -146,6 +172,8 @@ PayRefundResultConsumer（本服务）
 | 方向 | Topic | 说明 |
 | --- | --- | --- |
 | 生产 | `trade-order-payment-create` | pay 建支付单 |
+| 生产 | `trade-order-paid` | 支付成功（marketing 核销权益） |
+| 生产 | `trade-order-cancelled` | 取消/关单（marketing 释放权益；载荷含 `orderNo` + `orderGroupNo`） |
 | 生产 | `trade-order-timeout` | 支付超时自动关单（延时事件） |
 | 消费 | `pay-order-payment-created` | 终结支付记录占位 |
 | 消费 | `pay-order-payment-success` | 订单入账 20 → 30 |
@@ -183,6 +211,12 @@ PayRefundResultConsumer（本服务）
 | 45066 | 支付单创建中，请稍后重试 |
 | 45067 | 订单当前状态不可发起支付 |
 | 45068 | 发起支付执行失败 |
+| 45070 | 营销服务调用失败（RPC 不可用/超时） |
+| 45071 | 优惠券不可用（透传营销 600xx 原始码） |
+| 45072 | 营销优惠金额校验失败（分摊/入参不一致） |
+| 45073 | 结算结果已失效，请重新结算（状态/过期/分组或价格变动） |
+| 45074 | 缺少结算试算结果（calculationNo 为空或不属于当前用户） |
+| 45075 | 结算结果已被使用（单号已占用，需重新结算） |
 
 ## 8. 配置要点
 

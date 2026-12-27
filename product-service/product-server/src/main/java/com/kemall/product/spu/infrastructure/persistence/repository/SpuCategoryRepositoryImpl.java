@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -27,6 +28,22 @@ public class SpuCategoryRepositoryImpl implements SpuCategoryRepository {
                         .eq(ProductSpuCategoryPO::getTenantId, tenantId)
                         .eq(ProductSpuCategoryPO::getShopId, shopId)
                         .eq(ProductSpuCategoryPO::getSpuId, spuId)
+                        .orderByAsc(ProductSpuCategoryPO::getCategoryType)
+                        .orderByAsc(ProductSpuCategoryPO::getSortNo)
+                        .orderByAsc(ProductSpuCategoryPO::getId))
+                .stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<SpuCategoryLink> findBySpuIdsGlobal(Collection<Long> spuIds) {
+        if (spuIds == null || spuIds.isEmpty()) {
+            return List.of();
+        }
+        return spuCategoryMapper.selectList(Wrappers.<ProductSpuCategoryPO>lambdaQuery()
+                        .in(ProductSpuCategoryPO::getSpuId, spuIds)
+                        .orderByAsc(ProductSpuCategoryPO::getSpuId)
                         .orderByAsc(ProductSpuCategoryPO::getCategoryType)
                         .orderByAsc(ProductSpuCategoryPO::getSortNo)
                         .orderByAsc(ProductSpuCategoryPO::getId))

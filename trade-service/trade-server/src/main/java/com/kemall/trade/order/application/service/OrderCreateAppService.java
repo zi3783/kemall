@@ -16,15 +16,17 @@ import com.kemall.trade.operation.domain.service.OperationIdempotencyDomainServi
 import com.kemall.trade.order.application.dto.CreateOrderCommand;
 import com.kemall.trade.order.application.dto.CreateOrderResult;
 import com.kemall.trade.order.application.dto.OrderDraft;
+import com.kemall.trade.order.application.dto.ReceiverInfo;
 import com.kemall.trade.order.domain.exception.OrderBusinessException;
 import com.kemall.trade.order.domain.exception.OrderErrorCode;
 import com.kemall.trade.order.domain.gateway.CartCheckoutGateway;
-import com.kemall.trade.order.domain.gateway.ProductCatalogGateway;
+import com.kemall.trade.order.domain.gateway.MarketingBenefitGateway;
 import com.kemall.trade.order.domain.model.OrderAmount;
+import com.kemall.trade.order.domain.model.OrderDiscount;
+import com.kemall.trade.order.domain.model.OrderReceiver;
 import com.kemall.trade.order.domain.model.TradeOrder;
 import com.kemall.trade.order.domain.model.TradeOrderItem;
-import com.kemall.trade.order.application.dto.ReceiverInfo;
-import com.kemall.trade.order.domain.model.OrderReceiver;
+import com.kemall.trade.order.domain.model.marketing.MarketingCalculation;
 import com.kemall.trade.order.domain.repository.OrderRepository;
 import com.kemall.trade.ordergroup.domain.model.TradeOrderGroup;
 import lombok.RequiredArgsConstructor;
@@ -34,26 +36,34 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
  * 下单应用服务（订单创建用例编排）。
  *
- * <p>Step 0（只读，无全局事务）：购物车结算预览 → SKU 快照 → 金额计算 →
- * 按店铺拆分 → 单号预生成 → 请求级幂等预检；
- * Step 1：{@link GlobalOrderCreateExecutor} 开启 Seata TCC 全局事务完成
- * 库存冻结 + 订单落库 + Confirm/Cancel。</p>
+ * <p>下单<b>不做营销试算</b>：结算接口已完成试算并预生成订单号，本服务只查询
+ * 试算结果（{@code calculationNo}），完成校验、明细优惠落账，再进入
+ * {@link GlobalOrderCreateExecutor} 的 Seata TCC 全局事务（营销权益锁定 + 库存冻结 + 订单落库）。</p>
+ *
+ * <p>Step 0（只读，无全局事务）：购物车结算预览 → 查询营销试算 → 校验矩阵（归属/状态/过期/分组与金额一致/单号未占用）
+ * → SKU 快照 → 按店铺建单（复用试算单号与优惠）；
+ * Step 1：全局事务（营销权益锁定 TCC Try → 库存冻结 → 订单落库）。</p>
  */
 @Service
 @RequiredArgsConstructor
 public class OrderCreateAppService {
 
+    private static final String DISCOUNT_NAME_ACTIVITY = "营销活动优惠";
+
+    private static final String DISCOUNT_NAME_COUPON = "优惠券优惠";
+
     private final CartCheckoutGateway cartCheckoutGateway;
 
-    private final ProductCatalogGateway productCatalogGateway;
+    private final CheckoutGroupSupport checkoutGroupSupport;
+
+    private final MarketingBenefitGateway marketingBenefitGateway;
 
     private final OrderOperationRepository operationRepository;
 
@@ -65,7 +75,7 @@ public class OrderCreateAppService {
     private int paymentTimeoutMinutes;
 
     /**
-     * 创建订单（单店铺 → 独立订单；多店铺或 forceGroup → 订单组）。
+     * 创建订单（单店铺 → 独立订单；多店铺 → 订单组），订单号与优惠来自结算试算快照。
      */
     public CreateOrderResult createOrder(CreateOrderCommand command) {
         Long userId = command.getUserId() != null ? command.getUserId()
@@ -75,53 +85,43 @@ public class OrderCreateAppService {
             throw new OperationBusinessException(OperationErrorCode.OPERATION_HASH_INVALID,
                     Map.of("rule", "Idempotency-Key required"));
         }
+        if (command.getCalculationNo() == null || command.getCalculationNo().isBlank()) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_REQUIRED,
+                    Map.of("field", "calculationNo"));
+        }
 
-        // ---------- Step 0：数据准备（只读 RPC，无全局事务） ----------
+        // ---------- Step 0-1：购物车结算数据（只读） ----------
         CheckoutPreviewInfo preview = cartCheckoutGateway.preview(userId,
                 command.getShopId(), command.getCurrency());
         if (preview.getInvalidItems() != null && !preview.getInvalidItems().isEmpty()) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_INVALID_ITEM,
                     Map.of("count", preview.getInvalidItems().size()));
         }
-        List<CheckoutGroupInfo> groups = selectGroups(preview, command.getShopId());
+        List<CheckoutGroupInfo> groups = checkoutGroupSupport.selectGroups(preview, command.getShopId());
         if (groups.isEmpty()) {
             throw new OrderBusinessException(OrderErrorCode.ORDER_CART_EMPTY);
         }
-        String currency = resolveCurrency(groups);
+        String currency = checkoutGroupSupport.resolveCurrency(groups);
+        long tenantId = groups.get(0).getTenantId();
 
-        List<CheckoutLineInfo> allLines = groups.stream()
-                .flatMap(g -> g.getLines().stream()).toList();
-        Map<Long, ProductSkuSnapshotRpcInfo> snapshots = productCatalogGateway.batchGetSkuSnapshots(
-                allLines.stream().map(CheckoutLineInfo::getSkuId).toList());
+        // ---------- Step 0-2：查询结算试算结果（下单不做试算） ----------
+        MarketingCalculation calculation = marketingBenefitGateway
+                .getByCalculationNo(command.getCalculationNo().trim());
+        assertSettlementUsable(calculation, groups);
 
-        LocalDateTime paymentDeadline = LocalDateTime.now().plusMinutes(paymentTimeoutMinutes);
-        Long tenantId = groups.get(0).getTenantId();
-
-        // 按店铺拆分构造子订单（shopId 升序）
-        List<TradeOrder> orders = new ArrayList<>();
-        List<OrderReceiver> receivers = new ArrayList<>();
-        List<CheckoutGroupInfo> sortedGroups = groups.stream()
-                .sorted(Comparator.comparing(CheckoutGroupInfo::getShopId)).toList();
-        boolean asGroup = command.isForceGroup() || sortedGroups.size() > 1;
-        String groupNo = asGroup ? "TG" + IdWorker.getId() : null;
-        Long groupId = asGroup ? IdWorker.getId() : null;
-        for (CheckoutGroupInfo group : sortedGroups) {
-            TradeOrder order = buildOrder(tenantId, userId, group, groupId, currency, paymentDeadline, snapshots);
-            orders.add(order);
-            receivers.add(buildReceiver(tenantId, command.getReceiver(), order));
+        boolean asGroup = isGroupSettlement(calculation);
+        if (command.isForceGroup() && !asGroup) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_EXPIRED,
+                    Map.of("rule", "结算结果与下单方式不一致，请重新结算"));
         }
 
-        TradeOrderGroup orderGroup = asGroup
-                ? TradeOrderGroup.create(groupId, tenantId, userId, groupNo, currency, orders.size())
-                : null;
-
-        // ---------- 请求级幂等预检 ----------
+        // ---------- 请求级幂等预检（订单号来自快照，跨重试稳定） ----------
         String requestHash = OperationIdempotencyDomainService.hashRequest(
                 OperationIdempotencyDomainService.normalizeRequest(command));
         OrderOperationType requestType = asGroup
                 ? OrderOperationType.CREATE_ORDER_GROUP : OrderOperationType.CREATE_ORDER;
         String requestIdemKey = asGroup ? idempotencyKey
-                : idempotencyKey + ":" + orders.get(0).getOrderNo();
+                : idempotencyKey + ":" + calculation.subOrders().get(0).orderNo();
         ReplayDecision decision = OperationIdempotencyDomainService.decideReplay(
                 operationRepository.findByIdempotencyKey(tenantId, requestType, requestIdemKey)
                         .orElse(null), requestHash);
@@ -140,6 +140,45 @@ public class OrderCreateAppService {
             }
         }
 
+        // ---------- 试算单号占用检查（一张试算只能下一单） ----------
+        List<String> orderNos = calculation.subOrders().stream()
+                .map(MarketingCalculation.SubOrder::orderNo).toList();
+        if (!orderRepository.findByOrderNos(tenantId, orderNos).isEmpty()) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_CONSUMED,
+                    Map.of("calculationNo", calculation.calculationNo()));
+        }
+
+        // ---------- Step 0-3：按店铺建单（复用试算单号与优惠） ----------
+        List<Long> skuIds = groups.stream()
+                .flatMap(g -> g.getLines() == null ? java.util.stream.Stream.<CheckoutLineInfo>empty()
+                        : g.getLines().stream())
+                .map(CheckoutLineInfo::getSkuId)
+                .toList();
+        Map<Long, ProductSkuSnapshotRpcInfo> snapshots = checkoutGroupSupport.loadSnapshots(skuIds);
+        Map<Long, MarketingCalculation.SubOrder> subOrderByShop = new HashMap<>(calculation.subOrders().size() * 2);
+        calculation.subOrders().forEach(subOrder -> subOrderByShop.put(subOrder.shopId(), subOrder));
+
+        LocalDateTime paymentDeadline = LocalDateTime.now().plusMinutes(paymentTimeoutMinutes);
+        Long groupId = asGroup ? IdWorker.getId() : null;
+        String groupNo = asGroup ? calculation.orderGroupNo() : null;
+        List<TradeOrder> orders = new ArrayList<>(groups.size());
+        List<OrderReceiver> receivers = new ArrayList<>(groups.size());
+        for (CheckoutGroupInfo group : groups) {
+            MarketingCalculation.SubOrder subOrder = subOrderByShop.get(group.getShopId());
+            if (subOrder == null) {
+                throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_EXPIRED,
+                        Map.of("rule", "试算结果缺少店铺分组", "shopId", group.getShopId()));
+            }
+            TradeOrder order = buildOrder(tenantId, userId, group, subOrder, groupId,
+                    currency, paymentDeadline, snapshots);
+            orders.add(order);
+            receivers.add(buildReceiver(tenantId, command.getReceiver(), order));
+        }
+
+        TradeOrderGroup orderGroup = asGroup
+                ? TradeOrderGroup.create(groupId, tenantId, userId, groupNo, currency, orders.size())
+                : null;
+
         // ---------- Step 1：TCC 全局事务 ----------
         OrderDraft draft = OrderDraft.builder()
                 .tenantId(tenantId)
@@ -150,6 +189,7 @@ public class OrderCreateAppService {
                 .receivers(receivers)
                 .idempotencyKey(idempotencyKey)
                 .requestHash(requestHash)
+                .calculationNo(calculation.calculationNo())
                 .build();
         globalOrderCreateExecutor.execute(draft);
         return toResult(draft);
@@ -159,55 +199,133 @@ public class OrderCreateAppService {
     // 内部
     // ------------------------------------------------------------------
 
-    private List<CheckoutGroupInfo> selectGroups(CheckoutPreviewInfo preview, Long shopId) {
-        List<CheckoutGroupInfo> groups = preview.getGroups() == null ? List.of() : preview.getGroups();
-        if (shopId == null) {
-            return groups;
+    /**
+     * 结算结果可用性校验：状态、过期时间、分组数量与店铺集合。
+     */
+    private void assertSettlementUsable(MarketingCalculation calculation, List<CheckoutGroupInfo> groups) {
+        if (!calculation.isPreview()) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_EXPIRED,
+                    Map.of("rule", "结算结果状态不可用", "status", calculation.status()));
         }
-        return groups.stream().filter(g -> shopId.equals(g.getShopId())).toList();
+        if (calculation.isExpired(LocalDateTime.now())) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_EXPIRED,
+                    Map.of("rule", "结算结果已过期", "expiredAt", String.valueOf(calculation.expiredAt())));
+        }
+        if (calculation.subOrders() == null || calculation.subOrders().size() != groups.size()) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_EXPIRED,
+                    Map.of("rule", "结算结果店铺分组与购物车不一致，请重新结算",
+                            "expected", groups.size(),
+                            "actual", calculation.subOrders() == null ? 0 : calculation.subOrders().size()));
+        }
+        Map<Long, CheckoutGroupInfo> groupByShop = new HashMap<>(groups.size() * 2);
+        groups.forEach(group -> groupByShop.put(group.getShopId(), group));
+        for (MarketingCalculation.SubOrder subOrder : calculation.subOrders()) {
+            CheckoutGroupInfo group = groupByShop.get(subOrder.shopId());
+            if (group == null) {
+                throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_EXPIRED,
+                        Map.of("rule", "结算结果包含购物车不存在或未勾选的店铺，请重新结算",
+                                "shopId", subOrder.shopId()));
+            }
+            int lineCount = group.getLines() == null ? 0 : group.getLines().size();
+            int snapshotLineCount = subOrder.lines() == null ? 0 : subOrder.lines().size();
+            if (lineCount != snapshotLineCount) {
+                throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_EXPIRED,
+                        Map.of("rule", "结算结果商品行与购物车不一致，请重新结算",
+                                "shopId", subOrder.shopId(), "expected", lineCount,
+                                "actual", snapshotLineCount));
+            }
+        }
     }
 
     /**
-     * 币种一致性：全部店铺分组必须同币种（跨币种禁止汇总，DDL 约束）。
+     * 是否订单组结算：组号不等于任何子订单号即为订单组。
      */
-    private String resolveCurrency(List<CheckoutGroupInfo> groups) {
-        String currency = null;
-        for (CheckoutGroupInfo group : groups) {
-            String current = group.getCurrency() == null ? null
-                    : group.getCurrency().trim().toUpperCase(Locale.ROOT);
-            if (currency == null) {
-                currency = current;
-            } else if (!currency.equals(current)) {
-                throw new OrderBusinessException(OrderErrorCode.ORDER_CURRENCY_MISMATCH,
-                        Map.of("expected", currency, "actual", String.valueOf(current)));
-            }
-        }
-        if (currency == null || currency.isBlank()) {
-            throw new OrderBusinessException(OrderErrorCode.ORDER_CART_EMPTY);
-        }
-        return currency;
+    private boolean isGroupSettlement(MarketingCalculation calculation) {
+        String orderGroupNo = calculation.orderGroupNo();
+        return orderGroupNo != null && calculation.subOrders().stream()
+                .noneMatch(subOrder -> orderGroupNo.equals(subOrder.orderNo()));
     }
 
-    private TradeOrder buildOrder(Long tenantId, Long userId, CheckoutGroupInfo group, Long groupId,
+    /**
+     * 按店铺建单：订单号、明细优惠、优惠分摊全部取自结算试算快照。
+     */
+    private TradeOrder buildOrder(long tenantId, long userId, CheckoutGroupInfo group,
+                                  MarketingCalculation.SubOrder subOrder, Long groupId,
                                   String currency, LocalDateTime paymentDeadline,
                                   Map<Long, ProductSkuSnapshotRpcInfo> snapshots) {
         Long orderId = IdWorker.getId();
-        String orderNo = "TO" + IdWorker.getId();
         TradeOrder order = TradeOrder.create(orderId, tenantId, group.getShopId(), userId,
-                groupId, orderNo, currency, paymentDeadline);
+                groupId, subOrder.orderNo(), currency, paymentDeadline);
+
+        Map<Long, MarketingCalculation.Line> lineBySku = new HashMap<>();
+        if (subOrder.lines() != null) {
+            subOrder.lines().forEach(line -> lineBySku.put(line.skuId(), line));
+        }
+
+        long expectedDiscount = 0L;
         for (CheckoutLineInfo line : group.getLines()) {
             ProductSkuSnapshotRpcInfo snapshot = snapshots.get(line.getSkuId());
-            assertSkuSellable(snapshot, tenantId, group.getShopId(), line.getSkuId());
-            // 下单价以 Product 最新快照为准（价格快照校验与刷新）
-            long unitPrice = snapshot.getSalePrice();
+            checkoutGroupSupport.assertSkuSellable(snapshot, tenantId, group.getShopId(), line.getSkuId());
+            long unitPrice = snapshot.getSalePrice() == null ? 0L : snapshot.getSalePrice();
             long quantity = line.getQuantity() == null ? 0 : line.getQuantity();
+            MarketingCalculation.Line calcLine = lineBySku.get(line.getSkuId());
+            if (calcLine == null) {
+                throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_EXPIRED,
+                        Map.of("rule", "结算结果缺少商品行，请重新结算",
+                                "skuId", String.valueOf(line.getSkuId())));
+            }
+            if (calcLine.originalAmount() != unitPrice * quantity) {
+                throw new OrderBusinessException(OrderErrorCode.ORDER_SETTLEMENT_EXPIRED,
+                        Map.of("rule", "商品价格或数量已变化，请重新结算",
+                                "skuId", String.valueOf(line.getSkuId()),
+                                "expected", calcLine.originalAmount(), "actual", unitPrice * quantity));
+            }
+            long lineDiscount = calcLine.totalDiscount();
+            expectedDiscount += lineDiscount;
             TradeOrderItem item = TradeOrderItem.create(IdWorker.getId(), tenantId, group.getShopId(),
                     orderId, snapshot.getSpuId(), line.getSkuId(),
                     snapshot.getSpuName(), snapshot.getSkuName(), snapshot.getSpecJson(),
-                    snapshot.getMainImage(), quantity, unitPrice, 0L);
+                    snapshot.getMainImage(), quantity, unitPrice, lineDiscount);
             order.attachItem(item);
         }
+
+        if (expectedDiscount != subOrder.totalDiscount()) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_MARKETING_AMOUNT_INVALID,
+                    Map.of("rule", "明细优惠合计与子订单优惠不一致", "orderNo", subOrder.orderNo(),
+                            "expected", expectedDiscount, "actual", subOrder.totalDiscount()));
+        }
+        attachDiscounts(order, subOrder);
+
+        OrderAmount amount = order.getAmount();
+        if (amount.totalAmount() != subOrder.originalAmount()
+                || amount.payableAmount() != subOrder.payableAmount()) {
+            throw new OrderBusinessException(OrderErrorCode.ORDER_MARKETING_AMOUNT_INVALID,
+                    Map.of("rule", "订单金额与结算试算不一致", "orderNo", subOrder.orderNo(),
+                            "totalExpected", subOrder.originalAmount(), "totalActual", amount.totalAmount(),
+                            "payableExpected", subOrder.payableAmount(), "payableActual", amount.payableAmount()));
+        }
         return order;
+    }
+
+    /**
+     * 优惠分摊记录（order_discount）：活动/券各一条，金额取自试算 usages。
+     */
+    private void attachDiscounts(TradeOrder order, MarketingCalculation.SubOrder subOrder) {
+        if (subOrder.usages() == null) {
+            return;
+        }
+        for (MarketingCalculation.Usage usage : subOrder.usages()) {
+            if (usage.discountAmount() <= 0) {
+                continue;
+            }
+            boolean coupon = usage.promotionType() == MarketingCalculation.Usage.TYPE_COUPON;
+            order.attachDiscount(OrderDiscount.create(IdWorker.getId(), order.getTenantId(), order.getShopId(),
+                    order.getId(), null, usage.promotionType(),
+                    coupon ? null : usage.promotionId(),
+                    coupon ? usage.promotionId() : null,
+                    coupon ? DISCOUNT_NAME_COUPON : DISCOUNT_NAME_ACTIVITY,
+                    usage.discountAmount(), null));
+        }
     }
 
     /**
@@ -221,18 +339,6 @@ public class OrderCreateAppService {
         return OrderReceiver.create(IdWorker.getId(), tenantId, order.getShopId(), order.getId(),
                 info.getReceiverName(), info.getReceiverPhone(), info.getCountry(), info.getState(),
                 info.getCity(), info.getDistrict(), info.getAddress(), info.getPostalCode());
-    }
-
-    private void assertSkuSellable(ProductSkuSnapshotRpcInfo snapshot, Long tenantId, Long shopId, Long skuId) {
-        boolean sellable = snapshot != null
-                && Integer.valueOf(1).equals(snapshot.getSkuStatus())
-                && Integer.valueOf(1).equals(snapshot.getSpuStatus())
-                && tenantId.equals(snapshot.getSpuTenantId())
-                && shopId.equals(snapshot.getSpuShopId());
-        if (!sellable) {
-            throw new OrderBusinessException(OrderErrorCode.ORDER_SKU_SNAPSHOT_INVALID,
-                    Map.of("skuId", String.valueOf(skuId)));
-        }
     }
 
     /**

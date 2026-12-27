@@ -2,6 +2,7 @@ package com.kemall.marketing.coupon.domain.repository;
 
 import com.kemall.common.contract.result.PageResult;
 import com.kemall.marketing.coupon.domain.model.ExpiredCouponRef;
+import com.kemall.marketing.coupon.domain.model.ExpiredLockRef;
 import com.kemall.marketing.coupon.domain.model.UserCoupon;
 import com.kemall.marketing.coupon.domain.model.UserCouponStatus;
 
@@ -43,6 +44,13 @@ public interface UserCouponRepository {
 
     /** 游标扫描已过期候选（status IN (0,1) AND valid_end_at <= now），跨租户。 */
     List<ExpiredCouponRef> scanExpiredCandidates(long cursorId, LocalDateTime now, int limit);
+
+    /**
+     * 游标扫描锁定过期候选（status=1 AND lock_expired_at <= now），跨租户。
+     *
+     * <p>用于兜底「TCC Confirm 成功但订单长时间未支付且取消事件丢失」导致的孤儿锁。</p>
+     */
+    List<ExpiredLockRef> scanExpiredLockCandidates(long cursorId, LocalDateTime now, int limit);
 
     /** 状态迁移为已过期并清空锁定字段，仅对 status IN (0,1) 生效。 */
     int expire(long tenantId, long couponId);

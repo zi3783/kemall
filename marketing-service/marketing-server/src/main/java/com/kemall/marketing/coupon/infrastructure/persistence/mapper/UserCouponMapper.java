@@ -102,6 +102,17 @@ public interface UserCouponMapper extends BaseMapper<UserCouponPO> {
                                                    @Param("now") LocalDateTime now,
                                                    @Param("limit") int limit);
 
+    @Select("""
+            SELECT tenant_id AS tenantId, id AS couponId, locked_order_no AS lockedOrderNo
+            FROM user_coupon
+            WHERE status = 1 AND lock_expired_at IS NOT NULL AND lock_expired_at <= #{now} AND id > #{cursorId}
+            ORDER BY id ASC
+            LIMIT #{limit}
+            """)
+    List<ExpiredLockRefPO> scanExpiredLockCandidates(@Param("cursorId") long cursorId,
+                                                     @Param("now") LocalDateTime now,
+                                                     @Param("limit") int limit);
+
     @Update("""
             UPDATE user_coupon
             SET status = 3, locked_order_no = NULL, locked_at = NULL, lock_expired_at = NULL, updated_at = NOW(3)

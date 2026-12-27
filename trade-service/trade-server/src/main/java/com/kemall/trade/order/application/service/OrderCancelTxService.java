@@ -639,6 +639,8 @@ public class OrderCancelTxService {
         payload.put("shopId", order.getShopId());
         payload.put("orderId", order.getId());
         payload.put("orderNo", order.getOrderNo());
+        // 营销权益释放按订单组号定位锁定券；独立订单的营销组号即订单号
+        payload.put("orderGroupNo", resolveMarketingOrderGroupNo(order));
         payload.put("reason", reason);
         payload.put("occurredAtMillis", LocalDateTime.now()
                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
@@ -652,6 +654,18 @@ public class OrderCancelTxService {
                     Map.of("rule", "order cancelled event serialize failed",
                             "orderNo", String.valueOf(order.getOrderNo())));
         }
+    }
+
+    /**
+     * 解析营销订单组号：订单组取组号，独立订单取订单号（与结算试算时提交的组号一致）。
+     */
+    private String resolveMarketingOrderGroupNo(TradeOrder order) {
+        if (order.getOrderGroupId() == null) {
+            return order.getOrderNo();
+        }
+        return orderGroupRepository.findById(order.getTenantId(), order.getOrderGroupId())
+                .map(TradeOrderGroup::getGroupNo)
+                .orElse(order.getOrderNo());
     }
 
     // ------------------------------------------------------------------

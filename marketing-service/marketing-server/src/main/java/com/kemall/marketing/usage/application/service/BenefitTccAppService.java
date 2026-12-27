@@ -44,8 +44,13 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class BenefitTccAppService {
 
-    /** 锁定有效期（分钟），与订单支付超时保持一致 */
-    private static final long LOCK_TTL_MINUTES = 30L;
+    /**
+     * 锁定有效期（分钟）。
+     *
+     * <p>必须明显大于订单支付超时（trade `payment-timeout-minutes` 默认 30 分钟），
+     * 否则锁定过期兜底任务可能在支付成功前后释放已成立订单的券。</p>
+     */
+    private static final long LOCK_TTL_MINUTES = 60L;
 
     private final PromotionCalculationRepository calculationRepository;
     private final PromotionUsageRepository usageRepository;

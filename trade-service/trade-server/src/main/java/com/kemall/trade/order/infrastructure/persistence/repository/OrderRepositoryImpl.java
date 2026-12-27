@@ -294,6 +294,7 @@ public class OrderRepositoryImpl implements OrderRepository {
         po.setReservationStatus(order.getReservationStatus() == null
                 ? null : order.getReservationStatus().code());
         po.setDeductedAt(order.getDeductedAt());
+        po.setMarketingCalculationNo(order.getMarketingCalculationNo());
         po.setVersion(order.getVersion());
         return po;
     }
@@ -327,6 +328,7 @@ public class OrderRepositoryImpl implements OrderRepository {
                 .reservationId(po.getReservationId())
                 .reservationStatus(OrderReservationStatus.fromCode(po.getReservationStatus()))
                 .deductedAt(po.getDeductedAt())
+                .marketingCalculationNo(po.getMarketingCalculationNo())
                 .version(po.getVersion())
                 .createdAt(po.getCreatedAt())
                 .updatedAt(po.getUpdatedAt())

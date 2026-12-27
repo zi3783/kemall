@@ -68,6 +68,19 @@ public interface PromotionUsageMapper extends BaseMapper<PromotionUsagePO> {
     long countLockedByOrderGroup(@Param("tenantId") long tenantId,
                                  @Param("orderGroupNo") String orderGroupNo);
 
+    /**
+     * 券维度的有效使用记录数（status IN (1,2) = 锁定/已确认）。
+     *
+     * <p>用于子订单精确释放：仅当券已无任何有效使用记录时才解锁。</p>
+     */
+    @Select("""
+            SELECT COUNT(*) FROM promotion_usage
+            WHERE tenant_id = #{tenantId} AND promotion_type = 2 AND promotion_id = #{couponId}
+              AND status IN (1, 2)
+            """)
+    long countActiveByCoupon(@Param("tenantId") long tenantId,
+                             @Param("couponId") long couponId);
+
     @Update("""
             UPDATE promotion_usage
             SET status = 2, confirmed_at = #{confirmedAt}, updated_at = NOW(3)

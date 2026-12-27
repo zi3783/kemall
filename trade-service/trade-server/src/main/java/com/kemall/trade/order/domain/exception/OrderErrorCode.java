@@ -70,6 +70,18 @@ public enum OrderErrorCode implements ErrorCode {
     ORDER_PAYMENT_EXECUTE_FAILED(45068, "发起支付执行失败", 502),
 
     ORDER_RECEIVER_REQUIRED(45069, "收货地址信息不完整", 400),
+
+    ORDER_MARKETING_RPC_FAILED(45070, "营销服务调用失败", 502),
+
+    ORDER_COUPON_UNAVAILABLE(45071, "优惠券不可用", 409),
+
+    ORDER_MARKETING_AMOUNT_INVALID(45072, "营销优惠金额校验失败", 400),
+
+    ORDER_SETTLEMENT_EXPIRED(45073, "结算结果已失效，请重新结算", 409),
+
+    ORDER_SETTLEMENT_REQUIRED(45074, "缺少结算试算结果", 400),
+
+    ORDER_SETTLEMENT_CONSUMED(45075, "结算结果已被使用，请重新结算", 409),
     ;
 
     private final Integer code;

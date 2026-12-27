@@ -43,6 +43,12 @@
             <artifactId>inventory-api</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 营销契约：结算试算（CalculationRpcService）+ 下单 TCC 权益锁定（MarketingBenefitTccAction） -->
+        <dependency>
+            <groupId>com.kemall</groupId>
+            <artifactId>marketing-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- 购物车契约：结算预览 DTO（订单创建入参来源之一） -->
         <dependency>
             <groupId>com.kemall</groupId>

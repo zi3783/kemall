@@ -37,4 +37,7 @@ public class OrderDraft {
 
     /** 收货地址快照（每个子订单一条，Try 阶段与订单同事务落库） */
     private List<OrderReceiver> receivers;
+
+    /** 结算试算批次号（营销侧快照标识，随订单落库便于追溯） */
+    private String calculationNo;
 }

@@ -127,10 +127,11 @@ DRAFT/ACTIVE/PAUSED --取消--> CANCELED
 
 ## 4. 核心流程
 
-### 4.1 购物车结算预览 → 试算
+### 4.1 结算试算（trade 结算接口 → 试算）
 
 ```
-Cart --Dubbo(CalculationRpcService.calculate)--> marketing
+Trade 结算接口 POST /v1/trace/orders/settlement --Dubbo(CalculationRpcService.calculate)--> marketing
+  0. Trade 侧已生成订单组号与每店铺子订单号（营销 Confirm 按快照订单号落 usage，必须与真实订单号一致）
   1. 活动候选批量预加载（status=ACTIVE、时间生效、rule_version>0）
   2. 逐子订单择优活动（店铺活动 > 租户活动 > priority 升序 > 优惠额降序）
   3. 校验并计算优惠券（订单组级计算一次，再按命中金额分摊）
@@ -138,7 +139,9 @@ Cart --Dubbo(CalculationRpcService.calculate)--> marketing
   5. 生成快照（含 usages 预计算块）+ 落 promotion_calculation(status=0, 10 分钟有效)
 ```
 
-试算不锁定券、不占用活动名额。
+试算不锁定券、不占用活动名额。独立订单的 `order_group_no` 取该订单号。
+
+下单接口**不再试算**，仅通过 `CalculationRpcService.getByCalculationNo` 查询快照并校验后进入 TCC。
 
 ### 4.2 下单 → TCC 锁定
 
@@ -158,6 +161,8 @@ Trade 全局事务（Seata TCC）
 
 空回滚、悬挂、二阶段重试幂等由 Seata fence（`tcc_fence_log`）保证，业务侧不自维护并发防护。
 
+锁定有效期 60 分钟（明显大于交易支付超时 30 分钟），避免锁定过期兜底任务与支付成功竞态；孤儿锁由 4.7 兜底释放。
+
 ### 4.3 支付成功 → 核销
 
 ```
@@ -171,10 +176,16 @@ Kafka topic: trade-order-paid（trade-service Outbox 投递）
 
 ```
 Kafka topic: trade-order-cancelled（trade-service 在 未支付关单 / 无退款取消 / 退款完成取消 三处终态事务内投递）
-  1. 按 locked_order_no 释放券 1→0（升序）
-  2. usage 1→3
-  3. 快照 0/1→3
+载荷：tenantId / shopId / orderId / orderNo / orderGroupNo / reason
+
+  按 orderNo 优先（精确到子订单）：
+  1. usage 仅释放该 order_no 的记录 1→3
+  2. 对涉及的券：countActiveByCoupon(status IN (1,2)) == 0 时才 1→0，否则保留锁定
+  3. 快照状态收敛：组内全部确认 → 1→2；组内无锁定记录 → 0/1→3；否则保持 1
+  载荷无 orderNo 时（整组取消）：按 locked_order_no 解锁全部锁定券 + 组内 usage 全量释放
 ```
+
+订单组内单个子订单取消只释放自身权益，不会误放其他子订单仍在使用的券。
 
 ### 4.5 领券
 
@@ -191,6 +202,13 @@ Kafka topic: trade-order-cancelled（trade-service 在 未支付关单 / 无退�
 - Redisson 锁 `marketing:coupon:expire:sweep` 多实例互斥，60 秒一轮
 - 主键游标分批 100 条，**每张券独立事务**，单条失败不影响其余
 - `0/1 → 3`，清空锁定字段，写 `coupon_operation` + `coupon_use_log(action=EXPIRE)`
+
+### 4.7 锁定超时兜底（孤儿锁释放）
+
+- Redisson 锁 `marketing:coupon:lock-expire:sweep` 多实例互斥，60 秒一轮（首轮延迟 45s）
+- 游标扫描 `status=1 AND lock_expired_at <= now`，分批 100 条，每张券独立事务
+- 处理链路：按锁定订单组号释放残留锁定 usage → 快照状态收敛 → 券 1→0 + 审计日志
+- 覆盖场景：TCC Confirm 已锁定但订单长期未支付、`trade-order-cancelled` 事件丢失、取消补偿未执行
 
 ## 5. 接口清单
 
@@ -296,6 +314,7 @@ Kafka topic: trade-order-cancelled（trade-service 在 未支付关单 / 无退�
 | 券状态迁移 | 条件更新 `WHERE status=?`，影响行数 0 视为并发冲突 |
 | 活动发布 | 单事务内固定加锁顺序 `marketing_activity → activity_version` |
 | TCC Try | 快照行锁 → 券按 ID 升序锁定 |
+| 取消激活释放 | 先锁 usage（子订单维度）再按券 ID 升序解锁，券无有效 usage 才解锁 |
 | 多记录写 | 统一按主键升序，防死锁 |
 | 定时任务 | Redisson 分布式锁，禁止 `synchronized` |
 

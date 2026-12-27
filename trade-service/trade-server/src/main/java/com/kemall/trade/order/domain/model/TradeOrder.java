@@ -83,6 +83,9 @@ public class TradeOrder {
 
     private LocalDateTime deductedAt;
 
+    /** 营销结算试算批次号（跨服务引用，便于优惠追溯与对账） */
+    private String marketingCalculationNo;
+
     /** 乐观锁版本（common-data OptimisticLockerInnerInterceptor） */
     private Integer version;
 

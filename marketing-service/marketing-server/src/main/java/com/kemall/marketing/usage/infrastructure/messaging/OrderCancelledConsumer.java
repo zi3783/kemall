@@ -16,11 +16,8 @@ import java.time.LocalDateTime;
 /**
  * 订单取消/关闭事件消费者（主题 trade-order-cancelled）。
  *
- * <p>事件载荷包含 {@code tenantId}，并至少携带 {@code orderGroupNo} 或 {@code orderNo} 之一，
- * 可选 {@code reason}。收到后释放对应的营销权益锁定。</p>
- *
- * <p>注意：当前 trade-service 尚未投递该主题，需交易侧在取消/超时关单成功后发布，
- * 否则营销侧只能依赖 tcc Cancel 与锁定过期兜底。</p>
+ * <p>事件载荷包含 {@code tenantId}、{@code orderNo}、{@code orderGroupNo}，
+ * 可选 {@code reason}。收到后按子订单精确释放营销权益（无 orderNo 时按订单组整组释放）。</p>
  */
 @Slf4j
 @Component
@@ -49,10 +46,12 @@ public class OrderCancelledConsumer {
         }
         LocalDateTime now = LocalDateTime.now();
         try {
-            if (!orderGroupNo.isBlank()) {
-                benefitEventAppService.releaseByOrderGroup(tenantId, orderGroupNo, reason, now);
-            } else {
+            // 优先按子订单精确释放：订单组内单个子订单取消只释放该子订单的权益，
+            // 券在组内已无其他有效 usage 时才解锁；仅当载荷只有组号时才整组释放。
+            if (!orderNo.isBlank()) {
                 benefitEventAppService.releaseByOrderNo(tenantId, orderNo, reason, now);
+            } else {
+                benefitEventAppService.releaseByOrderGroup(tenantId, orderGroupNo, reason, now);
             }
         } catch (MarketingBusinessException e) {
             log.error("[MARKETING][USAGE] 权益释放被拒绝 orderGroupNo={} orderNo={} code={} msg={}",

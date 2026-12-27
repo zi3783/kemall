@@ -80,6 +80,10 @@ public class OrderCreateTccActionImpl implements OrderCreateTccAction {
         if (draft.getGroup() != null) {
             orderGroupRepository.save(draft.getGroup());
         }
+        // 营销结算试算批次号随订单落库（优惠追溯与对账依据）
+        if (draft.getCalculationNo() != null) {
+            draft.getOrders().forEach(order -> order.setMarketingCalculationNo(draft.getCalculationNo()));
+        }
         // 子订单按 shopId 升序落库（稳定排序约定）
         draft.getOrders().stream()
                 .sorted(Comparator.comparing(TradeOrder::getShopId))

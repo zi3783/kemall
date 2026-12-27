@@ -110,9 +110,9 @@ graph TD
 | 依赖 | 默认地址 | 配置方式 |
 | --- | --- | --- |
 | Nacos | `172.24.223.134:8848`（dev） | `ke.addr`；网关默认回退 `127.0.0.1` |
-| MySQL | `172.24.223.134:3306`，库 `iam_db` / `inventory_db` / `trade_db` / `pay_db` / `fulfill_db` | 各服务 `spring.datasource.*` |
+| MySQL | `172.24.223.134:3306`，库 `iam_db` / `inventory_db` / `trade_db` / `pay_db` / `fulfill_db` / `aftersale_db` / `account_db` / `marketing_db` | 各服务 `spring.datasource.*` |
 | MySQL | `172.24.223.134:3307`，库 `product_db` | product-service / data-sync-service 的 `spring.datasource.*` |
-| Kafka | `172.24.223.134:9092`，Topic `product_sync_version`（同步）、`trade-order-payment-create` / `trade-order-timeout` / `trade-order-paid` / `pay-order-payment-*` / `pay-order-refund-result`（交易支付）、`fulfillment-order-created` / `fulfillment-order-shipped` / `fulfillment-shipment-created` / `fulfillment-order-received`（履约） | data-sync-service / trace-service / pay-service / fulfill-service 的 `spring.kafka.*` |
+| Kafka | `172.24.223.134:9092`，Topic `product_sync_version`（同步）、`trade-order-payment-create` / `trade-order-timeout` / `trade-order-paid` / `trade-order-cancelled` / `pay-order-payment-*` / `pay-order-refund-result`（交易支付）、`fulfillment-order-created` / `fulfillment-order-shipped` / `fulfillment-shipment-created` / `fulfillment-order-received`（履约） | data-sync-service / trace-service / pay-service / fulfill-service / marketing-service 的 `spring.kafka.*` |
 | Elasticsearch | `172.24.223.134:9200`，别名 `kemall_spu` | search-service / data-sync-service 的 `kemall.elasticsearch.*` |
 | Redis | `172.24.223.134:6379`，db `0` | 网关与 IAM 的 `spring.data.redis.*` |
 
@@ -123,10 +123,11 @@ graph TD
 ### 3.2 启动顺序
 
 1. 启动 Nacos（8848）。
-2. 启动 MySQL：3306 的 `iam_db` / `inventory_db` / `trade_db` / `pay_db` / `fulfill_db`；3307 的 `product_db`（执行各服务 `sql/` 下的建表脚本；交易、支付与履约联调再执行 `pay_test_data.sql`、`trade_test_data.sql`、`fulfill_test_data.sql`）。
+2. 启动 MySQL：3306 的 `iam_db` / `inventory_db` / `trade_db` / `pay_db` / `fulfill_db` / `aftersale_db` / `account_db` / `marketing_db`；3307 的 `product_db`（执行各服务 `sql/` 下的建表脚本；交易、支付与履约联调再执行 `pay_test_data.sql`、`trade_test_data.sql`、`fulfill_test_data.sql`）。
 3. 启动 Redis（6379）、Kafka（9092）与 Elasticsearch（9200，需安装 IK 分词插件）。
-4. 启动 iam-service（8082）、product-service（8083）、search-service（8085）、data-sync-service（8084）、inventory-service（8087）、pay-service（8089）、fulfill-service（8090）与 trace-service（8088），确认已注册到 Nacos。
-5. 启动 gateway（8081），确认已注册到 Nacos。
+4. 启动 iam-service（8082）、product-service（8083）、search-service（8085）、data-sync-service（8084）、inventory-service（8087）、pay-service（8089）、fulfill-service（8090）、aftersale-service（8091）、account-service（8093）与 **marketing-service（8094）**，确认已注册到 Nacos。
+5. 启动 trace-service（8088）：下单链路强依赖 marketing-service，必须在其之后启动。
+6. 启动 gateway（8081），确认已注册到 Nacos。
 
 启动后访问：
 

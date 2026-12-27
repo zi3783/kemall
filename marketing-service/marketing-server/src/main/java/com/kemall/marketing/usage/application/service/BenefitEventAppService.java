@@ -69,7 +69,7 @@ public class BenefitEventAppService {
     }
 
     /**
-     * 订单组取消释放。
+     * 订单组取消释放（整组取消：解锁全部锁定券并释放全部锁定 usage）。
      */
     @Transactional(rollbackFor = Exception.class)
     public void releaseByOrderGroup(long tenantId, String orderGroupNo, String reason, LocalDateTime now) {
@@ -77,7 +77,10 @@ public class BenefitEventAppService {
     }
 
     /**
-     * 子订单取消释放：先解析所属订单组，再整组释放。
+     * 子订单取消释放（精确到子订单）。
+     *
+     * <p>只释放该子订单的 usage；仅当该券在全部订单范围内已无有效 usage（锁定/已确认）时才解锁，
+     * 避免订单组内单个子订单取消把其他子订单仍在使用的券释放掉。</p>
      */
     @Transactional(rollbackFor = Exception.class)
     public void releaseByOrderNo(long tenantId, String orderNo, String reason, LocalDateTime now) {
@@ -86,11 +89,82 @@ public class BenefitEventAppService {
             log.info("[MARKETING][USAGE] 子订单无营销权益，跳过释放 orderNo={}", orderNo);
             return;
         }
+        int released = usageRepository.releaseByOrderNo(tenantId, orderNo, now);
+        if (released == 0) {
+            log.info("[MARKETING][USAGE] 子订单权益已释放/已核销，幂等跳过 orderNo={}", orderNo);
+            return;
+        }
+        List<Long> couponIds = usages.stream()
+                .filter(usage -> usage.getPromotionType() != null && usage.getPromotionType().isCoupon())
+                .map(PromotionUsage::getPromotionId)
+                .distinct()
+                .sorted()
+                .toList();
+        for (Long couponId : couponIds) {
+            // 券仍被其他子订单使用（锁定或已确认）时不解锁
+            if (usageRepository.countActiveByCoupon(tenantId, couponId) > 0) {
+                continue;
+            }
+            int unlocked = userCouponRepository.unlock(tenantId, couponId);
+            if (unlocked > 0) {
+                auditor.record(tenantId, couponId, orderNo, "RELEASE:" + orderNo, now,
+                        CouponOperationType.UNLOCK, CouponLogActionType.UNLOCK,
+                        UserCouponStatus.LOCKED, UserCouponStatus.UNUSED,
+                        MarketingEventTypes.COUPON_RELEASED, reason);
+            }
+        }
         String orderGroupNo = usages.get(0).getOrderGroupNo();
+        convergeCalculationStatus(tenantId, orderGroupNo, now);
+        log.info("[MARKETING][USAGE] 子订单权益释放完成 orderNo={} orderGroupNo={} usages={}",
+                orderNo, orderGroupNo, released);
+    }
+
+    /**
+     * 锁定超时兜底释放（定时任务调用，单条独立事务）。
+     *
+     * <p>处理「快照已锁定但订单长期未支付、取消事件又丢失」的孤儿锁：
+     * 先按锁定订单组号释放残留锁定 usage，再无条件解锁该券。</p>
+     *
+     * @return true 本次完成释放；false 无需处理（已非锁定态 / 未到锁定过期时间 / 并发已处理）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean releaseExpiredLock(long tenantId, long couponId, String lockedOrderNo, LocalDateTime now) {
+        UserCoupon coupon = userCouponRepository.findByIdForUpdate(tenantId, couponId).orElse(null);
+        if (coupon == null || coupon.getStatus() != UserCouponStatus.LOCKED) {
+            return false;
+        }
+        if (coupon.getLockExpiredAt() == null || now.isBefore(coupon.getLockExpiredAt())) {
+            return false;
+        }
+        if (lockedOrderNo != null && !lockedOrderNo.isBlank()) {
+            usageRepository.releaseByOrderGroup(tenantId, lockedOrderNo, now);
+            convergeCalculationStatus(tenantId, lockedOrderNo, now);
+        }
+        int unlocked = userCouponRepository.unlock(tenantId, couponId);
+        if (unlocked == 0) {
+            return false;
+        }
+        auditor.record(tenantId, couponId, lockedOrderNo, "LOCK-EXPIRE:" + couponId, now,
+                CouponOperationType.UNLOCK, CouponLogActionType.UNLOCK,
+                UserCouponStatus.LOCKED, UserCouponStatus.UNUSED,
+                MarketingEventTypes.COUPON_RELEASED, "锁定超时未支付，系统自动释放");
+        log.info("[MARKETING][USAGE] 锁定超时释放完成 tenantId={} couponId={} lockedOrderNo={}",
+                tenantId, couponId, lockedOrderNo);
+        return true;
+    }
+
+    /**
+     * 快照状态收敛：组内全部确认 → 已确认；组内已无锁定记录（部分释放）→ 已失效；否则保持已锁定。
+     */
+    private void convergeCalculationStatus(long tenantId, String orderGroupNo, LocalDateTime now) {
         if (orderGroupNo == null) {
             return;
         }
-        doRelease(tenantId, orderGroupNo, reason, now);
+        if (usageRepository.countNotConfirmedByOrderGroup(tenantId, orderGroupNo) == 0) {
+            calculationRepository.confirmByOrderGroup(tenantId, orderGroupNo, now);
+        } else if (usageRepository.countLockedByOrderGroup(tenantId, orderGroupNo) == 0) {
+            calculationRepository.releaseByOrderGroup(tenantId, orderGroupNo);
+        }
     }
 
     private void doRelease(long tenantId, String orderGroupNo, String reason, LocalDateTime now) {

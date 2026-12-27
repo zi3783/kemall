@@ -74,6 +74,9 @@ public class TradeOrderPO extends BasePO {
 
     private LocalDateTime deductedAt;
 
+    /** 营销结算试算批次号（Marketing 服务引用） */
+    private String marketingCalculationNo;
+
     @Version
     private Integer version;
 

@@ -20,6 +20,12 @@ public interface PromotionUsageRepository {
     /** 订单组下未确认（status<>2）的记录数，用于判定是否全部核销完成。 */
     long countNotConfirmedByOrderGroup(long tenantId, String orderGroupNo);
 
+    /** 订单组下仍处于锁定态（status=1）的记录数，用于判定是否全部释放。 */
+    long countLockedByOrderGroup(long tenantId, String orderGroupNo);
+
+    /** 券维度有效使用记录数（status IN (1,2)），用于精确释放时判定是否可解锁券。 */
+    long countActiveByCoupon(long tenantId, long couponId);
+
     /** 相对 orderGroupNo 是否已存在锁定记录（Confirm 幂等判定）。 */
     boolean existsByOrderGroup(long tenantId, String orderGroupNo);
 

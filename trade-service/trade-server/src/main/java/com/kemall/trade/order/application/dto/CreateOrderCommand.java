@@ -25,6 +25,9 @@ public class CreateOrderCommand {
     /** 幂等键（Idempotency-Key 请求头） */
     private String idempotencyKey;
 
+    /** 结算试算批次号（结算接口产出，下单只查询该结果，不做试算） */
+    private String calculationNo;
+
     /** 是否强制创建订单组（/order-groups 端点） */
     private boolean forceGroup;
 
