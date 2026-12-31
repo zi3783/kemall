@@ -1,0 +1,55 @@
+server:
+  port: 8095
+
+spring:
+  application:
+    name: seckill-service
+  profiles:
+    default: dev
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${ke.addr:127.0.0.1}:8848
+  # 响应式数据源：仅用于活动/配额配置的读写，抢购主链路不访问数据库
+  r2dbc:
+    url: r2dbc:mysql://${ke.addr:127.0.0.1}:3306/seckill_db?serverZoneId=Asia/Shanghai&sslMode=DISABLED
+    username: root
+    password: 123456
+    pool:
+      initial-size: 5
+      max-size: 20
+      max-idle-time: 30m
+
+kemall:
+  security:
+    jwt:
+      # 与 IAM、网关共用同一 Base64 密钥
+      secret: mK3vT9xQ2pL7wR5nY8cJ4hF6bD1sA0zGqW2eU7iO9rPk
+      access-expiration: 1800
+      refresh-expiration: 604800
+      issuer: iam
+      audience: kemall-api
+
+seckill:
+  # 本服务不使用 Spring Data Redis，连接参数独立配置；生产用 cluster-nodes 启用集群
+  redis:
+    host: ${ke.addr:127.0.0.1}
+    port: 6379
+    database: 0
+    timeout-millis: 3000
+    cluster-nodes: []
+  # 限购分片槽数：固定值，变更会导致存量用户限购槽路由漂移
+  lock-slots: 256
+  bucket:
+    # 单桶上限：桶数 = ceil(quotaTotal / max-per-bucket)
+    max-per-bucket: 1000
+    # 单商品桶数上限：配额极大时避免 Key 数量爆炸
+    max-count: 64
+    # 同一桶结果未知时的重试次数（复用同一 deductId，禁止切桶）
+    max-attempts: 3
+  request:
+    status-ttl-seconds: 86400
+  stream:
+    max-len: 10000
+  # 预热写入的 Key 在活动结束后保留天数（核账窗口）
+  retention-days: 7

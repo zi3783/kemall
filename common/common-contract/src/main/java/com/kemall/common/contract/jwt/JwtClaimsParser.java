@@ -2,6 +2,7 @@ package com.kemall.common.contract.jwt;
 
 import com.kemall.common.contract.constant.TokenClaimNames;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
@@ -18,30 +19,26 @@ import javax.crypto.SecretKey;
  */
 public class JwtClaimsParser {
 
-    private final SecretKey secretKey;
-    private final String issuer;
-    private final String audience;
+    /** build 后不可变且线程安全，构造期构建一次复用，避免每次验签重复构建 parser。 */
+    private final JwtParser parser;
 
     public JwtClaimsParser(String base64Secret, String issuer, String audience) {
         if (base64Secret == null || base64Secret.isBlank()) {
             throw new IllegalStateException("jwt secret 未配置");
         }
-        this.secretKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(base64Secret));
-        this.issuer = issuer;
-        this.audience = audience;
+        SecretKey secretKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(base64Secret));
+        this.parser = Jwts.parser()
+                .verifyWith(secretKey)
+                .requireIssuer(issuer)
+                .requireAudience(audience)
+                .build();
     }
 
     /**
      * 解析并验签，返回载荷。tokenPurpose 由调用方判定。
      */
     public JwtClaims parse(String token) {
-        Claims claims = Jwts.parser()
-                .verifyWith(secretKey)
-                .requireIssuer(issuer)
-                .requireAudience(audience)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        Claims claims = parser.parseSignedClaims(token).getPayload();
 
         return JwtClaims.builder()
                 .userId(toLong(claims.getSubject()))

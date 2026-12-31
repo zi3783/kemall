@@ -23,6 +23,7 @@
         <module>aftersale-service</module>
         <module>account-service</module>
         <module>marketing-service</module>
+        <module>seckill-service</module>
     </modules>
 
     <parent>

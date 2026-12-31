@@ -286,7 +286,7 @@ workspace 推导规则（与签发方 `PermissionScopeFactory` 一致，按顺�
 
 `JwtClaims parse(String token)` 行为：
 
-1. `Jwts.parser().verifyWith(secretKey).requireIssuer(issuer).requireAudience(audience)` 验签；
+1. 复用构造期构建好的 `JwtParser`（`Jwts.parser().verifyWith(secretKey).requireIssuer(issuer).requireAudience(audience).build()`，不可变且线程安全）验签；
 2. 校验签名、过期时间、`iss`、`aud`；
 3. 提取 claims 并转换为 `JwtClaims`，数字型或字符串型数值均可转 `Long`。
 

@@ -40,6 +40,7 @@ Seata 2.5.0 已在 trace-service 启用（下单 TCC：库存预占 + 订单落�
 | trace-service | 8088（Dubbo 20883） | `trace-service` |
 | pay-service | 8089（Dubbo 20884） | `pay-service` |
 | fulfill-service | 8090 | `fulfill-service` |
+| seckill-service | 8095 | `seckill-service` |
 
 ## 2. 模块地图
 
@@ -201,5 +202,6 @@ java -jar iam-service/iam-server/target/iam-server-1.0-SNAPSHOT.jar --ke.addr=<h
 | [交易服务](trace/trace-service.md) | trace-service 订单/支付记录/退款单模型与状态机、下单 TCC、C 端发起支付、退款两阶段、Outbox 立即投递、45000 段错误码、测试数据 |
 | [支付服务](pay/pay-service.md) | pay-service 支付单/执行尝试/退款单/退款尝试、两段事务执行、幂等门闩与加锁顺序、桩通道配置、46000 段错误码、测试数据 |
 | [履约服务](fulfill/fulfill-service.md) | fulfill-service 履约单/包裹模型与状态机、ORDER_PAID 建单幂等、履约查询、发货与拆包、确认发货、物流轨迹与回调验签、签收与完成判定、Outbox 事件、47000 段错误码、测试数据 |
+| [秒杀服务](seckill/seckill-service.md) | seckill-service 活动与配额管理、发布预热（多库存桶）、限购预占/确认/释放、逐桶原子扣减、请求状态与 Stream 事件、62000 段错误码、Redis Key 契约 |
 | [库存内部 RPC 契约](inventory/inventory-rpc-api.md) | inventory-service 的 Dubbo `InventoryStockRpcService` / `InventoryReservationRpcService`（内网，幂等键显式传参） |
 | [网关](gateway/README.md) | 请求链路、鉴权细节、路由表、Nacos 与 locator、文档聚合、配置与排错 |

@@ -69,6 +69,7 @@ flowchart TD
 
 - 匹配对象：请求 URI 的 **path**（不含 query）。
 - 匹配方式：Spring `AntPathMatcher`，逐个匹配 `kemall.gateway.white-list` 中的 Ant 风格模式，任一命中即放行。
+- 性能处理（不改变匹配语义）：启动期把不含通配符的模式单独存为精确集合作为 O(1) 快路径；其余路径仍按全量 Ant 模式匹配，并把 `path → 是否放行` 结果缓存在有界 `ConcurrentHashMap`（上限 1024，超限清空）中。因此 `white-list` 的改动需要重启网关才生效。
 - 当前 `application.yaml` 中的白名单：
 
 | 模式 | 用途 |
